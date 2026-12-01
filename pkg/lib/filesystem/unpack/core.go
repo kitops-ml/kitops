@@ -375,9 +375,6 @@ func unpackLayer(ctx context.Context, store oras.ReadOnlyTarget, desc ocispec.De
 		extractDir := unpackDir
 		if unpackPath != "" {
 			extractDir = filepath.Join(unpackDir, filepath.Dir(unpackPath))
-			if err := os.MkdirAll(extractDir, 0755); err != nil {
-				return fmt.Errorf("failed to create directory %s: %w", extractDir, err)
-			}
 		}
 
 		tr := tar.NewReader(cr)

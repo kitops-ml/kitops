@@ -66,15 +66,18 @@ func SaveModel(ctx context.Context, target oras.Target, kitfile *artifact.KitFil
 	}
 
 	if opts.ContextDir == "" {
-		opts.ContextDir = "."
+		return nil, fmt.Errorf("context directory must be specified")
 	}
-	absContextDir, err := filepath.Abs(opts.ContextDir)
+	contextDir, err := filepath.Abs(opts.ContextDir)
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve context directory: %w", err)
 	}
-	opts.ContextDir = absContextDir
+	contextDir, err = filepath.EvalSymlinks(contextDir)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve context directory: %w", err)
+	}
 
-	layerDescs, diffIDs, err := saveKitfileLayers(ctx, target, kitfile, ignore, opts)
+	layerDescs, diffIDs, err := saveKitfileLayers(ctx, target, kitfile, ignore, contextDir, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -160,14 +163,14 @@ func saveConfig(ctx context.Context, target oras.Target, kitfile *artifact.KitFi
 	return desc, nil
 }
 
-func saveKitfileLayers(ctx context.Context, target oras.Target, kitfile *artifact.KitFile, ignore ignore.Paths, opts *SaveModelOptions) (layers []ocispec.Descriptor, diffIDs []digest.Digest, err error) {
+func saveKitfileLayers(ctx context.Context, target oras.Target, kitfile *artifact.KitFile, ignore ignore.Paths, contextDir string, opts *SaveModelOptions) (layers []ocispec.Descriptor, diffIDs []digest.Digest, err error) {
 	layers = []ocispec.Descriptor{}
 	diffIDs = []digest.Digest{}
 	toVerifyRemote := map[string]s3api.S3ObjectReference{}
 	if kitfile.Model != nil {
 		if kitfile.Model.Path != "" && !artifact.IsModelKitReference(kitfile.Model.Path) {
 			mediaType := mediatype.New(opts.ModelFormat, mediatype.ModelBaseType, opts.LayerFormat, opts.Compression)
-			layer, layerInfo, err := saveContentLayer(ctx, target, opts.ContextDir, kitfile.Model.Path, mediaType, ignore)
+			layer, layerInfo, err := saveContentLayer(ctx, target, contextDir, kitfile.Model.Path, mediaType, ignore)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -177,7 +180,7 @@ func saveKitfileLayers(ctx context.Context, target oras.Target, kitfile *artifac
 		}
 		for idx, part := range kitfile.Model.Parts {
 			mediaType := mediatype.New(opts.ModelFormat, mediatype.ModelPartBaseType, opts.LayerFormat, opts.Compression)
-			layer, layerInfo, err := saveContentLayer(ctx, target, opts.ContextDir, part.Path, mediaType, ignore)
+			layer, layerInfo, err := saveContentLayer(ctx, target, contextDir, part.Path, mediaType, ignore)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -188,7 +191,7 @@ func saveKitfileLayers(ctx context.Context, target oras.Target, kitfile *artifac
 	}
 	for idx, code := range kitfile.Code {
 		mediaType := mediatype.New(opts.ModelFormat, mediatype.CodeBaseType, opts.LayerFormat, opts.Compression)
-		layer, layerInfo, err := saveContentLayer(ctx, target, opts.ContextDir, code.Path, mediaType, ignore)
+		layer, layerInfo, err := saveContentLayer(ctx, target, contextDir, code.Path, mediaType, ignore)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -212,7 +215,7 @@ func saveKitfileLayers(ctx context.Context, target oras.Target, kitfile *artifac
 
 		// Otherwise, pack a locally-stored dataset
 		mediaType := mediatype.New(opts.ModelFormat, mediatype.DatasetBaseType, opts.LayerFormat, opts.Compression)
-		layer, layerInfo, err := saveContentLayer(ctx, target, opts.ContextDir, dataset.Path, mediaType, ignore)
+		layer, layerInfo, err := saveContentLayer(ctx, target, contextDir, dataset.Path, mediaType, ignore)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -222,7 +225,7 @@ func saveKitfileLayers(ctx context.Context, target oras.Target, kitfile *artifac
 	}
 	for idx, docs := range kitfile.Docs {
 		mediaType := mediatype.New(opts.ModelFormat, mediatype.DocsBaseType, opts.LayerFormat, opts.Compression)
-		layer, layerInfo, err := saveContentLayer(ctx, target, opts.ContextDir, docs.Path, mediaType, ignore)
+		layer, layerInfo, err := saveContentLayer(ctx, target, contextDir, docs.Path, mediaType, ignore)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -233,7 +236,7 @@ func saveKitfileLayers(ctx context.Context, target oras.Target, kitfile *artifac
 	for idx, prompt := range kitfile.Prompts {
 		// Prompt layers are saved as `code` layers with an annotation to distinguish them
 		mediaType := mediatype.New(opts.ModelFormat, mediatype.CodeBaseType, opts.LayerFormat, opts.Compression)
-		layer, layerInfo, err := saveContentLayer(ctx, target, opts.ContextDir, prompt.Path, mediaType, ignore)
+		layer, layerInfo, err := saveContentLayer(ctx, target, contextDir, prompt.Path, mediaType, ignore)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -252,15 +255,11 @@ func saveKitfileLayers(ctx context.Context, target oras.Target, kitfile *artifac
 	for idx, server := range kitfile.MCPServers {
 		// MCP Bundles are stored as raw, uncompressed layers so that the .mcpb ZIP archive
 		// round-trips byte-for-byte. Validate it is a well-formed bundle before packing.
-		mcpbPath := server.Path
-		if !filepath.IsAbs(mcpbPath) {
-			mcpbPath = filepath.Join(opts.ContextDir, server.Path)
-		}
-		if err := ValidateMCPB(mcpbPath); err != nil {
+		if err := ValidateMCPB(filepath.Join(contextDir, server.Path)); err != nil {
 			return nil, nil, fmt.Errorf("invalid MCP bundle for mcpServer %s: %w", server.Name, err)
 		}
 		mediaType := mediatype.New(mediatype.KitFormat, mediatype.MCPBBaseType, mediatype.RawFormat, mediatype.NoneCompression)
-		layer, layerInfo, err := saveContentLayer(ctx, target, opts.ContextDir, server.Path, mediaType, ignore)
+		layer, layerInfo, err := saveContentLayer(ctx, target, contextDir, server.Path, mediaType, ignore)
 		if err != nil {
 			return nil, nil, err
 		}

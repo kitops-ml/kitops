@@ -36,18 +36,8 @@ import (
 )
 
 func saveContentLayerAsRaw(ctx context.Context, target oras.Target, contextDir, targetPath string, mediaType mediatype.MediaType, ignore ignore.Paths) (ocispec.Descriptor, *artifact.LayerInfo, error) {
-	relPath := targetPath
-	if filepath.IsAbs(relPath) {
-		if rel, err := filepath.Rel(contextDir, relPath); err == nil {
-			relPath = rel
-		}
-	}
-	relPath = filepath.Clean(relPath)
-
-	absPath := targetPath
-	if !filepath.IsAbs(absPath) {
-		absPath = filepath.Join(contextDir, targetPath)
-	}
+	targetPath = filepath.Clean(targetPath)
+	absPath := filepath.Join(contextDir, targetPath)
 
 	fi, err := os.Lstat(absPath)
 	if err != nil {
@@ -136,7 +126,7 @@ func saveContentLayerAsRaw(ctx context.Context, target oras.Target, contextDir, 
 		Digest:    digester.Digest(),
 		Size:      tempFileInfo.Size(),
 	}
-	if err := fillDescAnnotations(&desc, relPath, fi); err != nil {
+	if err := fillDescAnnotations(&desc, targetPath, fi); err != nil {
 		return ocispec.DescriptorEmptyJSON, nil, err
 	}
 	layerInfo := &artifact.LayerInfo{

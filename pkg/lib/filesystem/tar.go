@@ -178,16 +178,7 @@ func packLayerToTar(contextDir, path string, mediaType mediatype.MediaType, igno
 }
 
 func writeLayerToTar(contextDir, basePath string, ignorePaths ignore.Paths, tarWriter *output.ProgressTar, plog *output.ProgressLogger) error {
-	absBasePath := basePath
-	if !filepath.IsAbs(absBasePath) {
-		absBasePath = filepath.Join(contextDir, basePath)
-	}
-	relBasePath := basePath
-	if filepath.IsAbs(relBasePath) {
-		if rel, err := filepath.Rel(contextDir, relBasePath); err == nil {
-			relBasePath = rel
-		}
-	}
+	absBasePath := filepath.Join(contextDir, basePath)
 
 	// Make sure target path exists; otherwise we'll miss it while walking below
 	_, err := os.Stat(absBasePath)
@@ -250,7 +241,7 @@ func writeLayerToTar(contextDir, basePath string, ignorePaths ignore.Paths, tarW
 		}
 
 		// Check if file should be ignored by the ignorefile/other Kitfile layers
-		if shouldIgnore, err := ignorePaths.Matches(relFile, relBasePath); err != nil {
+		if shouldIgnore, err := ignorePaths.Matches(relFile, basePath); err != nil {
 			return fmt.Errorf("failed to match %s against ignore file: %w", relFile, err)
 		} else if shouldIgnore {
 			if !ignorePaths.HasExclusions() && fi.IsDir() {

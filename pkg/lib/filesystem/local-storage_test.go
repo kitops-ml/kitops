@@ -17,8 +17,11 @@
 package filesystem
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -46,8 +49,6 @@ func TestSaveModelToNonLocalTarget(t *testing.T) {
 	require.NoError(t, os.Mkdir(codeDir, 0755))
 	require.NoError(t, os.WriteFile(filepath.Join(codeDir, "main.py"), []byte("print('hi')"), 0644))
 
-	t.Chdir(tmpDir)
-
 	kitfile := &artifact.KitFile{
 		ManifestVersion: "1.0.0",
 		Code:            []artifact.Code{{Path: "code"}},
@@ -61,6 +62,7 @@ func TestSaveModelToNonLocalTarget(t *testing.T) {
 		ModelFormat: mediatype.KitFormat,
 		Compression: mediatype.NoneCompression,
 		LayerFormat: mediatype.TarFormat,
+		ContextDir:  tmpDir,
 	})
 	require.NoError(t, err)
 
@@ -73,7 +75,6 @@ func TestSaveModelWithNoLayers(t *testing.T) {
 	tmpDir := t.TempDir()
 	cache.SetCacheHome(t.TempDir())
 	t.Cleanup(func() { cache.SetCacheHome(os.TempDir()) })
-	t.Chdir(tmpDir)
 
 	kitfile := &artifact.KitFile{ManifestVersion: "1.0.0"}
 	ignorePaths, err := ignore.NewFromContext(tmpDir, kitfile)
@@ -85,6 +86,7 @@ func TestSaveModelWithNoLayers(t *testing.T) {
 		ModelFormat: mediatype.KitFormat,
 		Compression: mediatype.NoneCompression,
 		LayerFormat: mediatype.TarFormat,
+		ContextDir:  tmpDir,
 	})
 	require.NoError(t, err)
 
@@ -94,4 +96,67 @@ func TestSaveModelWithNoLayers(t *testing.T) {
 	require.NoError(t, json.Unmarshal(manifestBytes, &manifest))
 	require.NotNil(t, manifest.Layers)
 	require.Empty(t, manifest.Layers)
+}
+
+func TestSaveModelUsesContextDir(t *testing.T) {
+	tmpDir := t.TempDir()
+	cache.SetCacheHome(t.TempDir())
+	t.Cleanup(func() { cache.SetCacheHome(os.TempDir()) })
+	contextDir := filepath.Join(tmpDir, "context")
+	require.NoError(t, os.MkdirAll(filepath.Join(contextDir, "code"), 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(contextDir, "code", "main.py"), []byte("print('hi')"), 0644))
+	symlinkDir := filepath.Join(tmpDir, "context-link")
+	require.NoError(t, os.Symlink(contextDir, symlinkDir))
+
+	// The current directory must have no effect on which files are packed
+	t.Chdir(t.TempDir())
+
+	kitfile := &artifact.KitFile{
+		ManifestVersion: "1.0.0",
+		Code:            []artifact.Code{{Path: "code"}},
+	}
+	ignorePaths, err := ignore.NewFromContext(contextDir, kitfile)
+	require.NoError(t, err)
+
+	target := memory.New()
+	ctx := context.Background()
+	opts := &SaveModelOptions{
+		ModelFormat: mediatype.KitFormat,
+		Compression: mediatype.NoneCompression,
+		LayerFormat: mediatype.TarFormat,
+		ContextDir:  symlinkDir,
+	}
+	manifestDesc, err := SaveModel(ctx, target, kitfile, ignorePaths, opts)
+	require.NoError(t, err)
+	require.Equal(t, symlinkDir, opts.ContextDir, "SaveModel should not modify the provided options")
+
+	manifestBytes, err := content.FetchAll(ctx, target, *manifestDesc)
+	require.NoError(t, err)
+	var manifest ocispec.Manifest
+	require.NoError(t, json.Unmarshal(manifestBytes, &manifest))
+	require.Len(t, manifest.Layers, 1)
+
+	layerBytes, err := content.FetchAll(ctx, target, manifest.Layers[0])
+	require.NoError(t, err)
+	var names []string
+	tr := tar.NewReader(bytes.NewReader(layerBytes))
+	for {
+		header, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		require.NoError(t, err)
+		names = append(names, header.Name)
+	}
+	require.Contains(t, names, "code/main.py")
+}
+
+func TestSaveModelRequiresContextDir(t *testing.T) {
+	kitfile := &artifact.KitFile{ManifestVersion: "1.0.0"}
+	_, err := SaveModel(context.Background(), memory.New(), kitfile, nil, &SaveModelOptions{
+		ModelFormat: mediatype.KitFormat,
+		Compression: mediatype.NoneCompression,
+		LayerFormat: mediatype.TarFormat,
+	})
+	require.ErrorContains(t, err, "context directory must be specified")
 }

@@ -128,21 +128,7 @@ func (opts *packOptions) complete(cmd *cobra.Command, args []string) error {
 		}
 		opts.modelFile = foundModel
 	} else if opts.modelFile != "-" && !filepath.IsAbs(opts.modelFile) {
-		if _, exists := filesystem.PathExists(opts.modelFile); exists {
-			absModelFile, err := filepath.Abs(opts.modelFile)
-			if err != nil {
-				return fmt.Errorf("failed to resolve model file path %s: %w", opts.modelFile, err)
-			}
-			opts.modelFile = absModelFile
-		} else if _, exists := filesystem.PathExists(filepath.Join(opts.contextDir, opts.modelFile)); exists {
-			opts.modelFile = filepath.Join(opts.contextDir, opts.modelFile)
-		} else {
-			absModelFile, err := filepath.Abs(opts.modelFile)
-			if err != nil {
-				return fmt.Errorf("failed to resolve model file path %s: %w", opts.modelFile, err)
-			}
-			opts.modelFile = absModelFile
-		}
+		opts.modelFile = filepath.Join(opts.contextDir, opts.modelFile)
 	}
 
 	configHome, ok := ctx.Value(constants.ConfigKey{}).(string)

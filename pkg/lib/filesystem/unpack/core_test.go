@@ -21,6 +21,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"path/filepath"
 	"testing"
 
 	"github.com/kitops-ml/kitops/pkg/lib/constants/mediatype"
@@ -94,6 +95,39 @@ func TestUnpackLayer_VerifiesDigest(t *testing.T) {
 			err := unpackLayer(t.Context(), &fixedBlobStore{blob: tampered}, desc, ".", "", false, false, mt)
 			assert.ErrorIs(t, err, content.ErrMismatchedDigest)
 			assert.NoFileExists(t, "train.csv")
+		})
+	}
+}
+
+func TestUnpackLayer_UsesUnpackDir(t *testing.T) {
+	data := []byte("a,b\n1,2\n")
+	tests := []struct {
+		name      string
+		mediaType string
+		blob      []byte
+	}{
+		{name: "raw", mediaType: "application/vnd.kitops.modelkit.dataset.v1.raw", blob: data},
+		{name: "tar", mediaType: "application/vnd.kitops.modelkit.dataset.v1.tar", blob: tarBlob(t, "data/train.csv", data)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mt, err := mediatype.ParseMediaType(tt.mediaType)
+			require.NoError(t, err)
+			desc := ocispec.Descriptor{
+				MediaType:   tt.mediaType,
+				Digest:      digest.FromBytes(tt.blob),
+				Size:        int64(len(tt.blob)),
+				Annotations: map[string]string{modelspecv1.AnnotationFilepath: "data/train.csv"},
+			}
+			// Use a separate current directory to check that it has no effect on where files are unpacked
+			cwd := t.TempDir()
+			t.Chdir(cwd)
+			unpackDir := t.TempDir()
+
+			err = unpackLayer(t.Context(), &fixedBlobStore{blob: tt.blob}, desc, unpackDir, "", false, false, mt)
+			require.NoError(t, err)
+			assert.FileExists(t, filepath.Join(unpackDir, "data", "train.csv"))
+			assert.NoFileExists(t, filepath.Join(cwd, "data", "train.csv"))
 		})
 	}
 }
