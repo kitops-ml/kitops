@@ -35,10 +35,11 @@ import (
 	"oras.land/oras-go/v2"
 )
 
-func saveContentLayerAsRaw(ctx context.Context, target oras.Target, targetPath string, mediaType mediatype.MediaType, ignore ignore.Paths) (ocispec.Descriptor, *artifact.LayerInfo, error) {
+func saveContentLayerAsRaw(ctx context.Context, target oras.Target, contextDir, targetPath string, mediaType mediatype.MediaType, ignore ignore.Paths) (ocispec.Descriptor, *artifact.LayerInfo, error) {
 	targetPath = filepath.Clean(targetPath)
+	absPath := filepath.Join(contextDir, targetPath)
 
-	fi, err := os.Lstat(targetPath)
+	fi, err := os.Lstat(absPath)
 	if err != nil {
 		return ocispec.DescriptorEmptyJSON, nil, fmt.Errorf("failed to read file %s: %w", targetPath, err)
 	}
@@ -93,7 +94,7 @@ func saveContentLayerAsRaw(ctx context.Context, target oras.Target, targetPath s
 		return ocispec.DescriptorEmptyJSON, nil, fmt.Errorf("unsupported compression format: %s", mediaType.Compression())
 	}
 
-	f, err := os.Open(targetPath)
+	f, err := os.Open(absPath)
 	if err != nil {
 		_ = closeAll(toClose)
 		return ocispec.DescriptorEmptyJSON, nil, fmt.Errorf("failed to open file %s: %w", targetPath, err)

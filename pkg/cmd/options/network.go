@@ -77,7 +77,7 @@ func (o *NetworkOptions) Complete(ctx context.Context, args []string) error {
 	if certKeyPath := os.Getenv(constants.ClientCertKeyEnvVar); certKeyPath != "" {
 		o.ClientCertKeyPath = certKeyPath
 	}
-	// Commands such as pack and unpack change the working directory, so relative paths must be resolved first
+	// Resolve relative paths to absolute paths so they are independent of the working directory
 	certPaths := []*string{&o.ClientCertPath, &o.ClientCertKeyPath}
 	for i := range o.TLSTrustCertPaths {
 		certPaths = append(certPaths, &o.TLSTrustCertPaths[i])

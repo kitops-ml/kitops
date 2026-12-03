@@ -74,7 +74,7 @@ Before reviewing code, search the entire PR for `AGENT_MODIFIED`. If any markers
 ### KitOps-Specific Review Concerns
 
 - **Path traversal in tar layers**: Verify `filesystem.VerifySubpath()` is used. Check that archive entries can't escape the context/unpack directory via `../` or absolute paths.
-- **CWD assumptions**: Code in pack/unpack/import runs after `os.Chdir` — verify paths are correct relative to the shifted working directory.
+- **Base directory handling**: Pack, unpack, and import do not change the working directory — verify file paths are built from `ContextDir`/`UnpackDir`, not the current directory.
 - **OCI spec compliance**: Layers, manifests, and media types must conform to the OCI and ModelKit specification.
 - **Registry credential handling**: Auth tokens and credentials in `pkg/lib/network/` must not leak into logs or error messages.
 - **Symlink safety**: File operations in `pkg/lib/filesystem/` must not follow symlinks outside the context directory.
@@ -146,22 +146,22 @@ All commands follow consistent structure:
 - Main logic: `pkg/cmd/{command}/{command}.go`
 - Options/configuration in separate files when complex
 
-### CWD Switching During Pack/Unpack (Implementation Gotcha)
+### Context and Unpack Directories (Implementation Gotcha)
 
-Pack, unpack, and import all change the process working directory via `os.Chdir` to simulate `tar -C` semantics. This ensures relative paths inside OCI tar layers are correct (relative to the context directory, not wherever the user ran `kit` from).
+Pack, unpack, and import do not change the process working directory. Kitfile layer paths are relative to the context directory, and file operations join them with an explicit base directory instead. Paths inside OCI tar layers are still written relative to that directory (the equivalent of `tar -C`), not wherever the user ran `kit` from.
 
-**Where it happens:**
+**Where the base directory is set:**
 
-- `pkg/cmd/pack/cmd.go` — changes to `contextDir`, **not restored** (CLI exits after)
-- `pkg/lib/filesystem/unpack/core.go` — changes to `UnpackDir`, **restored via defer**
-- `pkg/cmd/kitimport/util.go` — changes to `contextDir`, **restored via defer** (required on Windows to allow temp dir cleanup)
+- `pkg/cmd/pack/cmd.go` — resolves `contextDir` (and a relative `-f` Kitfile path) against the context directory and passes it as `ContextDir` to `filesystem.SaveModel`
+- `pkg/cmd/kitimport/util.go` — passes the import directory as `ContextDir`
+- `pkg/lib/filesystem/unpack/core.go` — resolves `UnpackDir` to an absolute path and passes it to each layer extraction
 
 **Rules when modifying pack/unpack/import code:**
 
-1. Any code running **after** `os.Chdir` in pack operates in the context directory, not the original cwd
-2. If calling pack logic from a library context (not a CLI command that exits), you **must** save and restore cwd
-3. New commands that reuse packing internals must account for the cwd shift
-4. `filesystem.VerifySubpath()` validates that paths stay within bounds after the cwd change — do not bypass it
+1. Build file paths with `filepath.Join(contextDir, path)` or `filepath.Join(unpackDir, path)`; never rely on the current working directory
+2. `SaveModelOptions.ContextDir` is required — `SaveModel` returns an error when it is empty and resolves symlinks in it
+3. New commands that reuse pack or unpack internals must pass the context or unpack directory explicitly
+4. `filesystem.VerifySubpath()` validates that paths stay within the context or unpack directory — do not bypass it
 
 ### Testing Structure
 
