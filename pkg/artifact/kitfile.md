@@ -92,8 +92,10 @@ This section provides general information about the AI/ML project.
     - `name`: Required; unique within `includes`.
     - `type`: `llm`, `mcp`, `policy` or `skill`.
     - `source`: Where the module comes from; exactly one of `model`, `modelkit` or `endpoint`, as the type permits. A `modelkit` beginning with `./` names an entry of this Kitfile by name: an `mcpServers` entry for an `mcp` module, a `prompts` entry for a `skill` module, the `model` for an `llm` module.
+    - `credential`: The need the gateway authenticates to an `llm` module's provider with; only with a `source.model` written `<provider>/<model>`.
     - `transport`: `http` or `sse`; required for, and only with, a remote `mcp` module.
     - `headers`: Headers sent to a remote `mcp` module's endpoint. Values may reference needs as `${needs.NAME}`.
+    - `tools`: The tools of an `mcp` module's server the agent may reach, as the server names them. Omitted means every tool; an empty list is invalid.
     - `config`: Non-secret settings passed to the module.
   - `egress`: List of hosts the agent runtime may reach beyond its modules (Agent Definition Specification §9). An entry is a host name, a `*.` wildcard, `tcp://host:port` or `oci://registry`.
 

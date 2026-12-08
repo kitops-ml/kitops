@@ -68,11 +68,17 @@ type AgentOIDCFrom struct {
 
 // AgentModule is one entry in the agent's includes list.
 type AgentModule struct {
-	Name      string            `json:"name,omitempty" yaml:"name,omitempty"`
-	Type      string            `json:"type,omitempty" yaml:"type,omitempty"`
-	Source    *AgentSource      `json:"source,omitempty" yaml:"source,omitempty"`
-	Transport string            `json:"transport,omitempty" yaml:"transport,omitempty"`
-	Headers   map[string]string `json:"headers,omitempty" yaml:"headers,omitempty"`
+	Name   string       `json:"name,omitempty" yaml:"name,omitempty"`
+	Type   string       `json:"type,omitempty" yaml:"type,omitempty"`
+	Source *AgentSource `json:"source,omitempty" yaml:"source,omitempty"`
+	// Credential names the need the gateway authenticates to an llm module's
+	// provider with.
+	Credential string            `json:"credential,omitempty" yaml:"credential,omitempty"`
+	Transport  string            `json:"transport,omitempty" yaml:"transport,omitempty"`
+	Headers    map[string]string `json:"headers,omitempty" yaml:"headers,omitempty"`
+	// Tools lists the tools of an mcp module's server the agent may reach. Nil
+	// means every tool.
+	Tools []string `json:"tools,omitempty" yaml:"tools,omitempty"`
 	// Config is opaque and passed through to the module. The same yaml caveats
 	// as Model.Parameters apply.
 	Config any `json:"config,omitempty" yaml:"config,omitempty"`
@@ -214,6 +220,12 @@ func (kf *KitFile) validateAgent(addErr func(format string, a ...any)) {
 			if len(module.Headers) > 0 {
 				addErr("agent module %s (%s) must not specify headers", module.Name, module.Type)
 			}
+			if module.Tools != nil {
+				addErr("agent module %s (%s) must not specify tools", module.Name, module.Type)
+			}
+		}
+		if module.Type != AgentModuleLLM && module.Credential != "" {
+			addErr("agent module %s (%s) must not specify credential", module.Name, module.Type)
 		}
 	}
 
@@ -242,6 +254,17 @@ func (kf *KitFile) validateAgentLLM(module AgentModule, addErr func(format strin
 			addErr("agent module %s (llm) has relative source.modelkit %q, which is not the name of this Kitfile's model", module.Name, src.ModelKit)
 		}
 	}
+	if module.Credential != "" {
+		switch target, declared := kf.Agent.needTarget(module.Credential); {
+		case !declared:
+			addErr("agent module %s (llm) credential references unknown need %s", module.Name, module.Credential)
+		case target == AgentNeedTargetFile:
+			addErr("agent module %s (llm) credential references need %s, whose target is 'file': credentials take env-target needs only", module.Name, module.Credential)
+		}
+		if provider, model, _ := strings.Cut(src.Model, "/"); provider == "" || model == "" {
+			addErr("agent module %s (llm) specifies credential, which requires source.model to name a provider, as <provider>/<model>", module.Name)
+		}
+	}
 }
 
 func (kf *KitFile) validateAgentSkill(module AgentModule, addErr func(format string, a ...any)) {
@@ -266,6 +289,22 @@ func (kf *KitFile) validateAgentSkill(module AgentModule, addErr func(format str
 }
 
 func (kf *KitFile) validateAgentMCP(module AgentModule, needNames map[string]bool, addErr func(format string, a ...any)) {
+	if module.Tools != nil && len(module.Tools) == 0 {
+		addErr("agent module %s (mcp) has an empty tools list: omit tools to allow every tool", module.Name)
+	}
+	tools := map[string]bool{}
+	for _, tool := range module.Tools {
+		switch {
+		case tool == "":
+			addErr("agent module %s (mcp) lists an empty tool name", module.Name)
+		case agentNeedsRefRegexp.MatchString(tool):
+			addErr("agent module %s (mcp) tool %s contains a ${...} token: tool names are not substituted", module.Name, tool)
+		case tools[strings.ToLower(tool)]:
+			addErr("agent module %s (mcp) lists tool %s more than once", module.Name, tool)
+		}
+		tools[strings.ToLower(tool)] = true
+	}
+
 	src := module.Source
 	if src == nil {
 		addErr("agent module %s (mcp) must specify a source", module.Name)
@@ -321,6 +360,17 @@ func (kf *KitFile) validateAgentMCP(module AgentModule, needNames map[string]boo
 			}
 		}
 	}
+}
+
+// needTarget returns the target of the agent's need by name, and whether the
+// agent declares it.
+func (agent *Agent) needTarget(name string) (target string, declared bool) {
+	for _, need := range agent.Needs {
+		if need.Name == name {
+			return need.Target, true
+		}
+	}
+	return "", false
 }
 
 // hasMCPServer reports whether the Kitfile's mcpServers has an entry by name.
