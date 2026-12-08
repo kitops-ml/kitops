@@ -18,6 +18,7 @@ package artifact
 
 import (
 	"io"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -279,6 +280,77 @@ func TestAgentBlockValidationErrors(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), tt.wantErr) {
 				t.Errorf("error %q does not mention %q (%s)", err, tt.wantErr, tt.describe)
+			}
+		})
+	}
+}
+
+func TestAgentBlockEgress(t *testing.T) {
+	kf, err := loadKitfile(t, `
+manifestVersion: 1.0.0
+package:
+  name: a
+agent:
+  framework: claude-code
+  egress:
+    - pypi.org
+    - "*.pythonhosted.org"
+    - "tcp://db.internal:5432"
+    - oci://ghcr.io
+`)
+	if err != nil {
+		t.Fatalf("expected a valid Kitfile, got: %s", err)
+	}
+	want := []string{"pypi.org", "*.pythonhosted.org", "tcp://db.internal:5432", "oci://ghcr.io"}
+	if !reflect.DeepEqual(kf.Agent.Egress, want) {
+		t.Errorf("got %v, want %v", kf.Agent.Egress, want)
+	}
+}
+
+func TestAgentEgressValidationErrors(t *testing.T) {
+	const kitfile = `manifestVersion: 1.0.0
+package:
+  name: a
+agent:
+  framework: claude-code
+  includes:
+    - name: github
+      type: mcp
+      source:
+        endpoint: https://api.githubcopilot.com/mcp/
+      transport: http
+  egress:
+`
+	tests := []struct {
+		name    string
+		egress  string
+		wantErr string
+	}{
+		{"empty", "    - \"\"\n", "must name a host"},
+		{"https scheme", "    - https://example.com\n", "has scheme https"},
+		{"address", "    - 10.0.0.1\n", "names an address"},
+		{"numeric last label", "    - host.123\n", "reads as an address"},
+		{"hex last label", "    - host.0x1f\n", "reads as an address"},
+		{"port on a bare name", "    - example.com:8080\n", "does not name a valid DNS name"},
+		{"misplaced wildcard", "    - \"api.*.example.com\"\n", "must name an exact host"},
+		{"tcp without a port", "    - tcp://db.internal\n", "must name a port"},
+		{"tcp port 443", "    - tcp://db.internal:443\n", "must not name port 443"},
+		{"tcp port out of range", "    - tcp://db.internal:70000\n", "ports run from 1 to 65535"},
+		{"tcp wildcard", "    - \"tcp://*.internal:5432\"\n", "must name an exact host"},
+		{"tcp path", "    - tcp://db.internal:5432/db\n", "tcp://host:port and nothing else"},
+		{"oci port", "    - oci://registry.example.com:5000\n", "must not name a port"},
+		{"oci repository", "    - oci://ghcr.io/org/repo\n", "oci://registry and nothing else"},
+		{"mcp endpoint", "    - api.githubcopilot.com\n", "endpoint of mcp module github"},
+		{"wildcard covering an mcp endpoint", "    - \"*.githubcopilot.com\"\n", "endpoint of mcp module github"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := loadKitfile(t, kitfile+tt.egress)
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			if !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("error %q does not mention %q", err, tt.wantErr)
 			}
 		})
 	}
