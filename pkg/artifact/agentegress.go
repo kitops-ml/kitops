@@ -45,13 +45,16 @@ func (t agentEgressTarget) covers(host string) bool {
 // validateAgentEgress appends errors for the agent's egress entries. The rules
 // that depend on the resolver, such as its provider hosts, are the resolver's.
 func validateAgentEgress(agent *Agent, addErr func(format string, a ...any)) {
-	mcpHosts := map[string]string{}
+	// The gateway reaches a remote mcp module's endpoint, and an llm module's
+	// when the module declares a credential, on the agent's behalf.
+	endpointHosts := map[string]AgentModule{}
 	for _, module := range agent.Includes {
-		if module.Type != AgentModuleMCP || module.Source == nil || module.Source.Endpoint == "" {
+		viaGateway := module.Type == AgentModuleMCP || (module.Type == AgentModuleLLM && module.Credential != "")
+		if !viaGateway || module.Source == nil || module.Source.Endpoint == "" {
 			continue
 		}
 		if endpoint, err := url.Parse(module.Source.Endpoint); err == nil && endpoint.Hostname() != "" {
-			mcpHosts[strings.ToLower(endpoint.Hostname())] = module.Name
+			endpointHosts[strings.ToLower(endpoint.Hostname())] = module
 		}
 	}
 
@@ -60,9 +63,9 @@ func validateAgentEgress(agent *Agent, addErr func(format string, a ...any)) {
 		if !ok {
 			continue
 		}
-		for host, module := range mcpHosts {
+		for host, module := range endpointHosts {
 			if target.covers(host) {
-				addErr("agent egress entry %s reaches the endpoint of mcp module %s, which only the gateway may reach", entry, module)
+				addErr("agent egress entry %s reaches the endpoint of %s module %s, which only the gateway may reach", entry, module.Type, module.Name)
 			}
 		}
 	}
