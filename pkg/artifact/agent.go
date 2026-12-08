@@ -30,6 +30,7 @@ type Agent struct {
 	Framework string        `json:"framework,omitempty" yaml:"framework,omitempty"`
 	Needs     []AgentNeed   `json:"needs,omitempty" yaml:"needs,omitempty"`
 	Includes  []AgentModule `json:"includes,omitempty" yaml:"includes,omitempty"`
+	Egress    []string      `json:"egress,omitempty" yaml:"egress,omitempty"`
 }
 
 // AgentNeed declares a runtime value the agent consumes, bound to a resolver.
@@ -215,6 +216,8 @@ func (kf *KitFile) validateAgent(addErr func(format string, a ...any)) {
 			}
 		}
 	}
+
+	validateAgentEgress(agent, addErr)
 }
 
 func (kf *KitFile) validateAgentLLM(module AgentModule, addErr func(format string, a ...any)) {

@@ -1,0 +1,138 @@
+// Copyright 2026 The KitOps Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package artifact
+
+import (
+	"net"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// agentDNSLabelRegexp matches one label of a DNS name.
+var agentDNSLabelRegexp = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
+
+// agentEgressTarget is what an egress entry's host names.
+type agentEgressTarget struct {
+	name     string // the DNS name in lower case, without a wildcard's *.
+	wildcard bool
+}
+
+// covers reports whether the target names host, or is a wildcard covering it.
+func (t agentEgressTarget) covers(host string) bool {
+	if t.wildcard {
+		return strings.HasSuffix(host, "."+t.name)
+	}
+	return host == t.name
+}
+
+// validateAgentEgress appends errors for the agent's egress entries. The rules
+// that depend on the resolver, such as its provider hosts, are the resolver's.
+func validateAgentEgress(agent *Agent, addErr func(format string, a ...any)) {
+	mcpHosts := map[string]string{}
+	for _, module := range agent.Includes {
+		if module.Type != AgentModuleMCP || module.Source == nil || module.Source.Endpoint == "" {
+			continue
+		}
+		if endpoint, err := url.Parse(module.Source.Endpoint); err == nil && endpoint.Hostname() != "" {
+			mcpHosts[strings.ToLower(endpoint.Hostname())] = module.Name
+		}
+	}
+
+	for _, entry := range agent.Egress {
+		target, ok := parseAgentEgress(entry, addErr)
+		if !ok {
+			continue
+		}
+		for host, module := range mcpHosts {
+			if target.covers(host) {
+				addErr("agent egress entry %s reaches the endpoint of mcp module %s, which only the gateway may reach", entry, module)
+			}
+		}
+	}
+}
+
+// parseAgentEgress returns what an egress entry's host names, or reports why
+// the host is invalid.
+func parseAgentEgress(host string, addErr func(format string, a ...any)) (agentEgressTarget, bool) {
+	if host == "" {
+		addErr("agent egress entry must name a host")
+		return agentEgressTarget{}, false
+	}
+	if !strings.Contains(host, "://") {
+		name, wildcard := strings.CutPrefix(host, "*.")
+		return agentEgressTarget{name: strings.ToLower(name), wildcard: wildcard}, checkAgentEgressName(host, name, addErr)
+	}
+
+	u, err := url.Parse(host)
+	if err != nil {
+		addErr("agent egress entry %s is not a valid URL: %s", host, err)
+		return agentEgressTarget{}, false
+	}
+	target := agentEgressTarget{name: strings.ToLower(u.Hostname())}
+	extra := u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != ""
+	switch u.Scheme {
+	case "tcp":
+		port, err := strconv.Atoi(u.Port())
+		switch {
+		case extra:
+			addErr("agent egress entry %s must be tcp://host:port and nothing else", host)
+		case u.Port() == "":
+			addErr("agent egress entry %s must name a port", host)
+		case err != nil || port < 1 || port > 65535:
+			addErr("agent egress entry %s has port %s: ports run from 1 to 65535", host, u.Port())
+		case port == 443:
+			addErr("agent egress entry %s must not name port 443: write the host as a bare name", host)
+		default:
+			return target, checkAgentEgressName(host, u.Hostname(), addErr)
+		}
+	case "oci":
+		switch {
+		case extra:
+			addErr("agent egress entry %s must be oci://registry and nothing else", host)
+		case u.Port() != "":
+			addErr("agent egress entry %s must not name a port: registry logins apply on port 443 only", host)
+		default:
+			return target, checkAgentEgressName(host, u.Hostname(), addErr)
+		}
+	default:
+		addErr("agent egress entry %s has scheme %s: entries take tcp:// or oci://, and an HTTPS host is written as a bare name", host, u.Scheme)
+	}
+	return agentEgressTarget{}, false
+}
+
+// checkAgentEgressName reports whether name, from the egress entry host, is an
+// exact DNS name, and reports why when it is not.
+func checkAgentEgressName(host, name string, addErr func(format string, a ...any)) bool {
+	labels := strings.Split(name, ".")
+	last := strings.ToLower(labels[len(labels)-1])
+	switch {
+	case strings.Contains(name, "*"):
+		addErr("agent egress entry %s must name an exact host; only a bare name takes a *. wildcard", host)
+	case net.ParseIP(name) != nil:
+		addErr("agent egress entry %s names an address: egress takes DNS names", host)
+	case len(name) > 253 || slices.ContainsFunc(labels, func(label string) bool { return !agentDNSLabelRegexp.MatchString(label) }):
+		addErr("agent egress entry %s does not name a valid DNS name", host)
+	case strings.Trim(last, "0123456789") == "" || strings.HasPrefix(last, "0x"):
+		addErr("agent egress entry %s reads as an address: egress takes DNS names", host)
+	default:
+		return true
+	}
+	return false
+}
