@@ -95,6 +95,7 @@ This section provides general information about the AI/ML project.
     - `transport`: `http` or `sse`; required for, and only with, a remote `mcp` module.
     - `headers`: Headers sent to a remote `mcp` module's endpoint. Values may reference needs as `${needs.NAME}`.
     - `config`: Non-secret settings passed to the module.
+  - `egress`: List of hosts the agent runtime may reach beyond its modules (Agent Definition Specification §9). An entry is a host name, a `*.` wildcard, `tcp://host:port` or `oci://registry`.
 
 ### `model`
 
