@@ -60,6 +60,7 @@ agent:
       from:
         oidc:
           audience: sts.amazonaws.com
+    - name: ANTHROPIC_KEY
   includes:
     - name: github
       type: mcp
@@ -68,6 +69,7 @@ agent:
       transport: http
       headers:
         Authorization: Bearer ${needs.GITHUB_TOKEN}
+      tools: [create_issue, list_issues]
     - name: filesystem
       type: mcp
       source:
@@ -81,6 +83,7 @@ agent:
       type: llm
       source:
         model: anthropic/claude-opus-4-5
+      credential: ANTHROPIC_KEY
       config:
         maxTokens: "8192"
     - name: strict-tools
@@ -102,8 +105,14 @@ agent:
 	if kf.Agent == nil || kf.Agent.Framework != "claude-code" {
 		t.Fatalf("agent block did not parse: %+v", kf.Agent)
 	}
-	if len(kf.Agent.Includes) != 7 || len(kf.Agent.Needs) != 3 {
+	if len(kf.Agent.Includes) != 7 || len(kf.Agent.Needs) != 4 {
 		t.Errorf("got %d modules and %d needs", len(kf.Agent.Includes), len(kf.Agent.Needs))
+	}
+	if tools := kf.Agent.Includes[0].Tools; !reflect.DeepEqual(tools, []string{"create_issue", "list_issues"}) {
+		t.Errorf("github tools: %v", tools)
+	}
+	if credential := kf.Agent.Includes[3].Credential; credential != "ANTHROPIC_KEY" {
+		t.Errorf("primary-llm credential: %q", credential)
 	}
 }
 
@@ -269,6 +278,72 @@ func TestAgentBlockValidationErrors(t *testing.T) {
 			agent:    "agent:\n  framework: claude-code\n  includes:\n    - name: github\n",
 			wantErr:  "must have a type",
 			describe: "every module declares what it is",
+		},
+		{
+			name:     "credential naming an unknown need",
+			agent:    "agent:\n  framework: claude-code\n  includes:\n    - name: x\n      type: llm\n      source:\n        model: anthropic/claude-opus-4-5\n      credential: MISSING\n",
+			wantErr:  "credential references unknown need MISSING",
+			describe: "the gateway applies a declared need",
+		},
+		{
+			name:     "credential naming a file need",
+			agent:    "agent:\n  framework: claude-code\n  needs:\n    - name: KEY\n      target: file\n      mountPath: /run/key\n  includes:\n    - name: x\n      type: llm\n      source:\n        model: anthropic/claude-opus-4-5\n      credential: KEY\n",
+			wantErr:  "whose target is 'file'",
+			describe: "a credential is a value, not a file",
+		},
+		{
+			name:     "credential without a provider",
+			agent:    "agent:\n  framework: claude-code\n  needs:\n    - name: KEY\n  includes:\n    - name: x\n      type: llm\n      source:\n        model: claude-opus-4-5\n      credential: KEY\n",
+			wantErr:  "<provider>/<model>",
+			describe: "the provider prefix selects how the gateway applies the credential",
+		},
+		{
+			name:     "credential on a local llm",
+			agent:    "agent:\n  framework: claude-code\n  needs:\n    - name: KEY\n  includes:\n    - name: x\n      type: llm\n      source:\n        modelkit: a/b:v1\n      credential: KEY\n",
+			wantErr:  "<provider>/<model>",
+			describe: "a credential applies to a provider",
+		},
+		{
+			name:     "credential on an mcp module",
+			agent:    "agent:\n  framework: claude-code\n  needs:\n    - name: KEY\n  includes:\n    - name: x\n      type: mcp\n      source:\n        modelkit: a/b:v1\n      credential: KEY\n",
+			wantErr:  "must not specify credential",
+			describe: "credential is for llm modules",
+		},
+		{
+			name:     "egress reaching a credentialed llm endpoint",
+			agent:    "agent:\n  framework: claude-code\n  needs:\n    - name: KEY\n  includes:\n    - name: corp\n      type: llm\n      source:\n        model: openai/gpt-4o\n        endpoint: https://llm.corp.example\n      credential: KEY\n  egress:\n    - \"*.corp.example\"\n",
+			wantErr:  "endpoint of llm module corp",
+			describe: "the gateway reaches an llm module with a credential",
+		},
+		{
+			name:     "tools on a policy module",
+			agent:    "agent:\n  framework: claude-code\n  includes:\n    - name: x\n      type: policy\n      source:\n        modelkit: a/b:v1\n      tools: [a]\n",
+			wantErr:  "must not specify tools",
+			describe: "tools is for mcp modules",
+		},
+		{
+			name:     "empty tools",
+			agent:    "agent:\n  framework: claude-code\n  includes:\n    - name: x\n      type: mcp\n      source:\n        modelkit: a/b:v1\n      tools: []\n",
+			wantErr:  "empty tools list",
+			describe: "omitting tools allows every tool",
+		},
+		{
+			name:     "empty tool name",
+			agent:    "agent:\n  framework: claude-code\n  includes:\n    - name: x\n      type: mcp\n      source:\n        modelkit: a/b:v1\n      tools: [\"\"]\n",
+			wantErr:  "empty tool name",
+			describe: "a tool name is one the server reports",
+		},
+		{
+			name:     "substituted tool name",
+			agent:    "agent:\n  framework: claude-code\n  includes:\n    - name: x\n      type: mcp\n      source:\n        modelkit: a/b:v1\n      tools: [\"${needs.TOOL}\"]\n",
+			wantErr:  "tool names are not substituted",
+			describe: "tool names are literal",
+		},
+		{
+			name:     "duplicate tool",
+			agent:    "agent:\n  framework: claude-code\n  includes:\n    - name: x\n      type: mcp\n      source:\n        modelkit: a/b:v1\n      tools: [list_issues, List_Issues]\n",
+			wantErr:  "more than once",
+			describe: "tool names match without regard to case",
 		},
 	}
 
