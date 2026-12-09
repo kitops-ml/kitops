@@ -99,8 +99,8 @@ func saveContentLayerAsRaw(ctx context.Context, target oras.Target, contextDir, 
 		_ = closeAll(toClose)
 		return ocispec.DescriptorEmptyJSON, nil, fmt.Errorf("failed to open file %s: %w", targetPath, err)
 	}
-	pReader, pLogger := output.WrapReadCloser("Saving", fi.Size(), f)
-	toClose = append(toClose, pReader)
+	toClose = append(toClose, f)
+	pReader, pLogger := output.WrapReader("Saving", fi.Size(), f)
 
 	written, err := io.Copy(finalWriter, pReader)
 	if err != nil {
