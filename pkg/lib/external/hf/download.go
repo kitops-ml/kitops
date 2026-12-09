@@ -127,19 +127,16 @@ func downloadFile(
 	if err != nil {
 		return fmt.Errorf("error calling API: %w", err)
 	}
-	if resp.StatusCode != http.StatusOK {
-		if err := resp.Body.Close(); err != nil {
-			plog.Logf(output.LogLevelWarn, "Failed to close response body for %s: %s", filename, err)
-		}
-		return fmt.Errorf("received status code %d when downloading file %s from %s", resp.StatusCode, filename, srcURL)
-	}
-
-	contentRC := progress.TrackDownload(resp.Body, filename, size)
 	defer func() {
-		if err := contentRC.Close(); err != nil {
+		if err := resp.Body.Close(); err != nil {
 			plog.Logf(output.LogLevelWarn, "Error closing download stream for %s: %s", filename, err)
 		}
 	}()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("received status code %d when downloading file %s from %s", resp.StatusCode, filename, srcURL)
+	}
+
+	contentReader := progress.TrackDownload(resp.Body, filename, size)
 
 	if err := os.MkdirAll(filepath.Dir(destPath), 0755); err != nil {
 		return fmt.Errorf("failed to create directory: %w", err)
@@ -155,7 +152,7 @@ func downloadFile(
 		}
 	}()
 
-	n, err := io.Copy(f, contentRC)
+	n, err := io.Copy(f, contentReader)
 	if err != nil {
 		return fmt.Errorf("failed to write file: %w", err)
 	}

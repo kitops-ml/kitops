@@ -121,7 +121,6 @@ func (w *wrappedRepo) Push(ctx context.Context, expected ocispec.Descriptor, con
 		// Should never happen; ProxyReader only returns error if bar is closed or aborted
 		return err
 	}
-	defer proxyReader.Close()
 
 	return w.Target.Push(ctx, expected, proxyReader)
 }
@@ -144,7 +143,7 @@ func WrapTarget(wrap oras.Target) (oras.Target, *ProgressLogger) {
 
 type ProgressTar struct {
 	tw  *tar.Writer
-	pw  io.WriteCloser
+	pw  io.Writer
 	bar *mpb.Bar
 }
 
@@ -160,15 +159,7 @@ func (t *ProgressTar) WriteHeader(hdr *tar.Header) error {
 }
 
 func (t *ProgressTar) Close() error {
-	// Note: at the time of implementation, the proxied io.WriteCloser returned by ProxyWriter is simply the underlying
-	// io.Writer, wrapped in a no-op Close() if it is not already a WriteCloser. Closing both pw and tw represents a double
-	// close on the underlying WriteCloser and should be avoided. This is something that could change in future versions
-	// of the dependency.
-	if t.pw != nil {
-		return t.pw.Close()
-	} else {
-		return t.tw.Close()
-	}
+	return t.tw.Close()
 }
 
 // TarProgress is used to get an io.Writer and logger that print progress bars when written to (if progress bars
@@ -196,8 +187,6 @@ func TarProgress(total int64, tw *tar.Writer) (*ProgressTar, *ProgressLogger) {
 		mpb.BarRemoveOnComplete(),
 	)
 
-	// Note: ProxyWriter returns a WriteCloser, but the Close() implementation simply forwards to the underlying writer's
-	// Close() implmentation if it exists. This leads to potential accidental double closes so we have to be careful
 	pw, err := bar.ProxyWriter(tw)
 	if err != nil {
 		// Should not happen; ProxyWriter returns error only if the bar is already completed or aborted, but we just created it.
@@ -277,10 +266,10 @@ func NewDownloadProgress() (*DownloadProgressBar, *ProgressLogger) {
 	}, &ProgressLogger{p}
 }
 
-func (pb *DownloadProgressBar) TrackDownload(rc io.ReadCloser, name string, totalSize int64) io.ReadCloser {
+func (pb *DownloadProgressBar) TrackDownload(r io.Reader, name string, totalSize int64) io.Reader {
 	// mpb bars with total <= 0 never complete, so Done() would block forever.
 	if pb.progress == nil || totalSize <= 0 {
-		return rc
+		return r
 	}
 	bar := pb.progress.New(totalSize,
 		barStyle(),
@@ -296,12 +285,12 @@ func (pb *DownloadProgressBar) TrackDownload(rc io.ReadCloser, name string, tota
 		),
 		mpb.BarRemoveOnComplete(),
 	)
-	barRC, err := bar.ProxyReader(rc)
+	pr, err := bar.ProxyReader(r)
 	if err != nil {
 		// Should never happen; ProxyReader only returns error if bar is closed or aborted
 		SafeLogf(LogLevelWarn, "Error creating progress bar: %s", err)
 	}
-	return barRC
+	return pr
 }
 
 func (pb *DownloadProgressBar) Done() {
@@ -310,15 +299,13 @@ func (pb *DownloadProgressBar) Done() {
 	}
 }
 
-// WrapReadCloser wraps a io.ReadCloser so that a progress bar is printed when it is read from.
-// The returned io.ReadCloser will forward Close() calls to the underlying io.ReadCloser, so only
-// Close() should be called _only_ for the returned io.ReadCloser to avoid double-closing.
+// WrapReader wraps an io.Reader so that a progress bar is printed when it is read from.
 //
 // Once all read operations are complete, the returned *ProgressLogger's Wait() method should be called to
 // ensure any progress bars are marked as completed.
-func WrapReadCloser(prependText string, size int64, rc io.ReadCloser) (io.ReadCloser, *ProgressLogger) {
+func WrapReader(prependText string, size int64, r io.Reader) (io.Reader, *ProgressLogger) {
 	if !progressEnabled {
-		return rc, &ProgressLogger{}
+		return r, &ProgressLogger{}
 	}
 	p := mpb.New(
 		mpb.WithWidth(60),
@@ -337,11 +324,7 @@ func WrapReadCloser(prependText string, size int64, rc io.ReadCloser) (io.ReadCl
 		mpb.BarRemoveOnComplete(),
 	)
 
-	// Note: bar.ProxyReader takes an io.Reader only, suggesting an independent Close() implementation, but it simply
-	// forward Close() calls to the underlying ReadCloser via interface assertion. This means closing both the ReadCloser
-	// provided *and* the proxied ReadCloser is a double-close. In case the implementation of ProxyReader() changes
-	// in the future, *only* the proxied reader should be closed.
-	pr, err := bar.ProxyReader(rc)
+	pr, err := bar.ProxyReader(r)
 	if err != nil {
 		// Should never happen; ProxyReader only returns error if bar is closed or aborted
 		SafeLogf(LogLevelWarn, "Error creating progress bar: %s", err)

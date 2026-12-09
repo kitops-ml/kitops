@@ -327,10 +327,9 @@ func unpackLayer(ctx context.Context, store oras.ReadOnlyTarget, desc ocispec.De
 	if err != nil {
 		return fmt.Errorf("failed get layer %s: %w", desc.Digest, err)
 	}
-	var logger *output.ProgressLogger
-	rc, logger = output.WrapReadCloser("Unpacking", desc.Size, rc)
 	defer rc.Close()
-	vr := content.NewVerifyReader(rc, desc)
+	pr, logger := output.WrapReader("Unpacking", desc.Size, rc)
+	vr := content.NewVerifyReader(pr, desc)
 
 	var cr io.Reader
 	switch mt.Compression() {

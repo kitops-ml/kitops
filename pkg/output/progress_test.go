@@ -28,10 +28,9 @@ import (
 
 func TestDownloadProgressDoneWithZeroByteFile(t *testing.T) {
 	pb := &DownloadProgressBar{progress: mpb.New(mpb.WithOutput(io.Discard))}
-	rc := pb.TrackDownload(io.NopCloser(strings.NewReader("")), "empty", 0)
-	_, err := io.ReadAll(rc)
+	r := pb.TrackDownload(strings.NewReader(""), "empty", 0)
+	_, err := io.ReadAll(r)
 	assert.NoError(t, err)
-	assert.NoError(t, rc.Close())
 
 	done := make(chan struct{})
 	go func() {
