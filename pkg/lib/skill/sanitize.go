@@ -40,7 +40,8 @@ func sanitizeName(name string) string {
 	s = nonAlphanumRegex.ReplaceAllString(s, "-")
 	s = leadingTrailingTrim.ReplaceAllString(s, "")
 	if len(s) > 255 {
-		s = s[:255]
+		// Trim again so the cut cannot leave a trailing dot or hyphen.
+		s = leadingTrailingTrim.ReplaceAllString(s[:255], "")
 	}
 	return s
 }
