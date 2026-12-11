@@ -167,6 +167,10 @@ func saveKitfileLayers(ctx context.Context, target oras.Target, kitfile *artifac
 	layers = []ocispec.Descriptor{}
 	diffIDs = []digest.Digest{}
 	toVerifyRemote := map[string]s3api.S3ObjectReference{}
+	definitionIdx, err := agentDefinitionEntry(kitfile, contextDir)
+	if err != nil {
+		return nil, nil, err
+	}
 	if kitfile.Model != nil {
 		if kitfile.Model.Path != "" && !artifact.IsModelKitReference(kitfile.Model.Path) {
 			mediaType := mediatype.New(opts.ModelFormat, mediatype.ModelBaseType, opts.LayerFormat, opts.Compression)
@@ -195,11 +199,7 @@ func saveKitfileLayers(ctx context.Context, target oras.Target, kitfile *artifac
 		if err != nil {
 			return nil, nil, err
 		}
-		isDefinition, err := isAgentDefinitionLayer(filepath.Join(contextDir, code.Path))
-		if err != nil {
-			return nil, nil, err
-		}
-		if isDefinition {
+		if idx == definitionIdx {
 			if layer.Annotations == nil {
 				layer.Annotations = map[string]string{}
 			}
@@ -298,6 +298,27 @@ func saveKitfileLayers(ctx context.Context, target oras.Target, kitfile *artifac
 	}
 
 	return layers, diffIDs, nil
+}
+
+// agentDefinitionEntry returns the index of the code entry that is the
+// Kitfile's definition file, or -1 when it has none. A Kitfile whose code
+// entries include more than one definition file is rejected.
+func agentDefinitionEntry(kitfile *artifact.KitFile, contextDir string) (int, error) {
+	definitionIdx := -1
+	for idx, code := range kitfile.Code {
+		isDefinition, err := isAgentDefinitionLayer(filepath.Join(contextDir, code.Path))
+		if err != nil {
+			return -1, err
+		}
+		if !isDefinition {
+			continue
+		}
+		if definitionIdx != -1 {
+			return -1, fmt.Errorf("code entries %s and %s are both agent definition files: a ModelKit may carry only one", kitfile.Code[definitionIdx].Path, code.Path)
+		}
+		definitionIdx = idx
+	}
+	return definitionIdx, nil
 }
 
 // isAgentDefinitionLayer reports whether a code entry's path is a regular file
