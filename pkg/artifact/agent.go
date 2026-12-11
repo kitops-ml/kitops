@@ -30,7 +30,7 @@ type Agent struct {
 	Framework string        `json:"framework,omitempty" yaml:"framework,omitempty"`
 	Needs     []AgentNeed   `json:"needs,omitempty" yaml:"needs,omitempty"`
 	Includes  []AgentModule `json:"includes,omitempty" yaml:"includes,omitempty"`
-	Egress    []string      `json:"egress,omitempty" yaml:"egress,omitempty"`
+	Egress    []AgentEgress `json:"egress,omitempty" yaml:"egress,omitempty"`
 }
 
 // AgentNeed declares a runtime value the agent consumes, bound to a resolver.
@@ -68,9 +68,9 @@ type AgentOIDCFrom struct {
 
 // AgentModule is one entry in the agent's includes list.
 type AgentModule struct {
-	Name   string       `json:"name,omitempty" yaml:"name,omitempty"`
-	Type   string       `json:"type,omitempty" yaml:"type,omitempty"`
-	Source *AgentSource `json:"source,omitempty" yaml:"source,omitempty"`
+	Name   string          `json:"name,omitempty" yaml:"name,omitempty"`
+	Type   AgentModuleType `json:"type,omitempty" yaml:"type,omitempty"`
+	Source *AgentSource    `json:"source,omitempty" yaml:"source,omitempty"`
 	// Credential names the need the gateway authenticates to an llm module's
 	// provider with.
 	Credential string            `json:"credential,omitempty" yaml:"credential,omitempty"`
@@ -85,7 +85,7 @@ type AgentModule struct {
 }
 
 // AgentSource locates the thing a module refers to. Exactly one of Model,
-// ModelKit, Endpoint or Command may be set.
+// ModelKit or Endpoint may be set.
 type AgentSource struct {
 	Model string `json:"model,omitempty" yaml:"model,omitempty"`
 	// ModelKit is a reference to a ModelKit in a registry, or, when it begins
@@ -95,19 +95,18 @@ type AgentSource struct {
 	// in the same ModelKit as the agent.
 	ModelKit string `json:"modelkit,omitempty" yaml:"modelkit,omitempty"`
 	Endpoint string `json:"endpoint,omitempty" yaml:"endpoint,omitempty"`
-	// Command and Args describe a local stdio MCP server discovered from an
-	// existing framework config. An explicit vendoring step replaces them with an
-	// .mcpb bundle before the ModelKit leaves the machine.
-	Command string   `json:"command,omitempty" yaml:"command,omitempty"`
-	Args    []string `json:"args,omitempty" yaml:"args,omitempty,flow"`
 }
 
-const (
-	AgentModuleLLM    = "llm"
-	AgentModuleMCP    = "mcp"
-	AgentModulePolicy = "policy"
-	AgentModuleSkill  = "skill"
+type AgentModuleType string
 
+const (
+	AgentModuleLLM    AgentModuleType = "llm"
+	AgentModuleMCP    AgentModuleType = "mcp"
+	AgentModulePolicy AgentModuleType = "policy"
+	AgentModuleSkill  AgentModuleType = "skill"
+)
+
+const (
 	AgentNeedTargetEnv  = "env"
 	AgentNeedTargetFile = "file"
 
@@ -204,7 +203,7 @@ func (kf *KitFile) validateAgent(addErr func(format string, a ...any)) {
 			} else if _, relative := RelativeModelKitName(module.Source.ModelKit); relative {
 				addErr("agent module %s (policy) has a relative source.modelkit %q: a Kitfile has no policy section to refer to", module.Name, module.Source.ModelKit)
 			}
-			if module.Source != nil && (module.Source.Model != "" || module.Source.Endpoint != "" || module.Source.Command != "") {
+			if module.Source != nil && (module.Source.Model != "" || module.Source.Endpoint != "") {
 				addErr("agent module %s (policy) may only specify source.modelkit", module.Name)
 			}
 		case AgentModuleSkill:
@@ -241,9 +240,6 @@ func (kf *KitFile) validateAgentLLM(module AgentModule, addErr func(format strin
 	if src.Model != "" && src.ModelKit != "" {
 		addErr("agent module %s (llm) must specify exactly one of source.model or source.modelkit", module.Name)
 	}
-	if src.Command != "" {
-		addErr("agent module %s (llm) must not specify source.command", module.Name)
-	}
 	if src.ModelKit != "" && src.Endpoint != "" {
 		addErr("agent module %s (llm) must not specify source.endpoint with a local source.modelkit", module.Name)
 	}
@@ -273,7 +269,7 @@ func (kf *KitFile) validateAgentSkill(module AgentModule, addErr func(format str
 		addErr("agent module %s (skill) must specify source.modelkit", module.Name)
 		return
 	}
-	if src.Model != "" || src.Endpoint != "" || src.Command != "" {
+	if src.Model != "" || src.Endpoint != "" {
 		addErr("agent module %s (skill) may only specify source.modelkit", module.Name)
 	}
 	if name, relative := RelativeModelKitName(src.ModelKit); relative {
@@ -297,7 +293,7 @@ func (kf *KitFile) validateAgentMCP(module AgentModule, needNames map[string]boo
 		switch {
 		case tool == "":
 			addErr("agent module %s (mcp) lists an empty tool name", module.Name)
-		case agentNeedsRefRegexp.MatchString(tool):
+		case strings.Contains(tool, "${"):
 			addErr("agent module %s (mcp) tool %s contains a ${...} token: tool names are not substituted", module.Name, tool)
 		case tools[strings.ToLower(tool)]:
 			addErr("agent module %s (mcp) lists tool %s more than once", module.Name, tool)
@@ -310,13 +306,13 @@ func (kf *KitFile) validateAgentMCP(module AgentModule, needNames map[string]boo
 		addErr("agent module %s (mcp) must specify a source", module.Name)
 		return
 	}
-	switch countSet(src.ModelKit, src.Endpoint, src.Command) {
+	switch countSet(src.ModelKit, src.Endpoint) {
 	case 0:
-		addErr("agent module %s (mcp) must specify one of source.modelkit, source.endpoint or source.command", module.Name)
+		addErr("agent module %s (mcp) must specify one of source.modelkit or source.endpoint", module.Name)
 		return
 	case 1:
 	default:
-		addErr("agent module %s (mcp) must specify exactly one of source.modelkit, source.endpoint or source.command", module.Name)
+		addErr("agent module %s (mcp) must specify exactly one of source.modelkit or source.endpoint", module.Name)
 	}
 	if src.Model != "" {
 		addErr("agent module %s (mcp) must not specify source.model", module.Name)
@@ -327,9 +323,6 @@ func (kf *KitFile) validateAgentMCP(module AgentModule, needNames map[string]boo
 		} else if !kf.hasMCPServer(name) {
 			addErr("agent module %s (mcp) has relative source.modelkit %q, which is not an entry of mcpServers", module.Name, src.ModelKit)
 		}
-	}
-	if len(src.Args) > 0 && src.Command == "" {
-		addErr("agent module %s (mcp) specifies source.args without source.command", module.Name)
 	}
 
 	isRemote := src.Endpoint != ""
@@ -357,6 +350,8 @@ func (kf *KitFile) validateAgentMCP(module AgentModule, needNames map[string]boo
 			}
 			if !needNames[name] {
 				addErr("agent module %s header %s references unknown need %s", module.Name, header, name)
+			} else if target, _ := kf.Agent.needTarget(name); target == AgentNeedTargetFile {
+				addErr("agent module %s header %s references need %s, whose target is 'file': headers take env-target needs only", module.Name, header, name)
 			}
 		}
 	}

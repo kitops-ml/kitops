@@ -18,6 +18,8 @@ package agent
 
 import (
 	"fmt"
+	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -67,10 +69,9 @@ type ImportResult struct {
 	// SkippedUserSkills are user-scope skill directories. They are listed and
 	// never imported, since a Kitfile path cannot leave the context directory.
 	SkippedUserSkills []string
-	// UnvendoredServers are local stdio servers recorded as commands. They run
-	// as recorded when kit launch runs in this working directory, and must be
-	// vendored into MCPB bundles before the ModelKit leaves the machine.
-	UnvendoredServers []string
+	// SkippedLocalServers are the local stdio servers found, by name, that have
+	// no MCP bundle named after them to declare them by.
+	SkippedLocalServers []string
 	// DroppedValues names each place a literal was dropped and replaced by a
 	// needs reference.
 	DroppedValues []string
@@ -164,6 +165,7 @@ func Import(opts ImportOptions) (*ImportResult, error) {
 	if err := collectContent(result, framework, opts.ContextDir); err != nil {
 		return nil, err
 	}
+	builder.settleLocalEntries()
 
 	// A framework was selected, so the project is an agent project: the block is
 	// emitted even when it carries no modules, recording the framework and
@@ -375,11 +377,12 @@ func dirExists(path string) bool {
 // definitionBuilder accumulates modules and needs, keeping names unique and
 // recording every place a literal was dropped.
 type definitionBuilder struct {
-	result      *ImportResult
-	modules     []artifact.AgentModule
-	needs       []artifact.AgentNeed
-	moduleNames map[string]bool
-	needIndex   map[string]int
+	result       *ImportResult
+	modules      []artifact.AgentModule
+	needs        []artifact.AgentNeed
+	moduleNames  map[string]bool
+	localEntries []ServerEntry
+	needIndex    map[string]int
 }
 
 func (b *definitionBuilder) addServer(entry ServerEntry) {
@@ -393,6 +396,13 @@ func (b *definitionBuilder) addServer(entry ServerEntry) {
 		return
 	}
 
+	// A URL has no needs reference to put in a credential's place, so a remote
+	// server carrying one is left out and the developer told.
+	if where := entry.credentialLocation(); where != "" {
+		b.warnf("MCP server %q in %s was not imported: %s looks like a credential. Move the value to an environment variable the server reads, then run kit init again", entry.Name, entry.Source, where)
+		return
+	}
+
 	module := artifact.AgentModule{Name: entry.Name, Type: artifact.AgentModuleMCP}
 	switch {
 	case entry.IsRemote():
@@ -400,11 +410,11 @@ func (b *definitionBuilder) addServer(entry ServerEntry) {
 		module.Transport = entry.Transport()
 		module.Headers = b.headersFor(entry)
 	case entry.Command != "":
-		module.Source = &artifact.AgentSource{Command: entry.Command, Args: entry.Args}
-		// A local server reads its own environment; its config's env map becomes
-		// needs, which the resolver delivers to the launched process.
-		b.needsFromEnv(entry)
-		b.result.UnvendoredServers = append(b.result.UnvendoredServers, entry.Name)
+		// A local server is declared by its MCP bundle, so the entry is settled
+		// once the project's bundles are known.
+		b.moduleNames[entry.Name] = true
+		b.localEntries = append(b.localEntries, entry)
+		return
 	default:
 		b.warnf("MCP server %q in %s declares neither a command nor a url; skipping", entry.Name, entry.Source)
 		return
@@ -412,6 +422,39 @@ func (b *definitionBuilder) addServer(entry ServerEntry) {
 
 	b.moduleNames[entry.Name] = true
 	b.modules = append(b.modules, module)
+}
+
+// credentialLocation names the part of a remote entry's URL that looks like a
+// credential, without the value, or returns "" when none does.
+func (e ServerEntry) credentialLocation() string {
+	if !e.IsRemote() {
+		return ""
+	}
+	if IsSecretValue(e.URL) {
+		return "its url"
+	}
+	if parsed, err := url.Parse(e.URL); err == nil {
+		query := parsed.Query()
+		for _, param := range slices.Sorted(maps.Keys(query)) {
+			if slices.ContainsFunc(query[param], IsSecretValue) {
+				return fmt.Sprintf("query parameter %s of its url", param)
+			}
+		}
+	}
+	return ""
+}
+
+// settleLocalEntries turns the env map of each local stdio server that has a
+// bundle named after it into needs; AddContentModules declares the bundle. Any
+// other server is listed as skipped.
+func (b *definitionBuilder) settleLocalEntries() {
+	for _, entry := range b.localEntries {
+		if slices.Contains(b.result.BundlePaths, entry.Name+".mcpb") {
+			b.needsFromEnv(entry)
+		} else {
+			b.result.SkippedLocalServers = append(b.result.SkippedLocalServers, entry.Name)
+		}
+	}
 }
 
 // needsFromEnv converts a local server's env map into needs. A value that is

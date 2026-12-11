@@ -113,8 +113,8 @@ func TestImportProjectMCPConfig(t *testing.T) {
 	if result.Framework != "claude-code" {
 		t.Errorf("framework = %q, want claude-code", result.Framework)
 	}
-	if len(result.Agent.Includes) != 3 {
-		t.Fatalf("got %d modules, want 3: %+v", len(result.Agent.Includes), result.Agent.Includes)
+	if len(result.Agent.Includes) != 2 {
+		t.Fatalf("got %d modules, want 2: %+v", len(result.Agent.Includes), result.Agent.Includes)
 	}
 
 	// A remote entry keeps its endpoint, and its transport is honored.
@@ -136,23 +136,16 @@ func TestImportProjectMCPConfig(t *testing.T) {
 		t.Errorf("docs transport = %q, want sse", docs.Transport)
 	}
 
-	// A stdio entry is recorded for kit pack to vendor, not launched as a loose
-	// command.
-	filesystem := moduleByName(t, result.Agent, "filesystem")
-	if filesystem.Source.Command != "npx" || len(filesystem.Source.Args) != 3 {
-		t.Errorf("filesystem module = %+v", filesystem)
+	// A stdio entry without a bundle is listed, not imported: it yields no
+	// module, and its env map yields no needs.
+	if len(result.SkippedLocalServers) != 1 || result.SkippedLocalServers[0] != "filesystem" {
+		t.Errorf("SkippedLocalServers = %v, want [filesystem]", result.SkippedLocalServers)
 	}
-	if len(result.UnvendoredServers) != 1 || result.UnvendoredServers[0] != "filesystem" {
-		t.Errorf("UnvendoredServers = %v, want [filesystem]", result.UnvendoredServers)
+	if len(result.Agent.Needs) != 1 {
+		t.Errorf("needs = %+v, want only the one the github header references", result.Agent.Needs)
 	}
-
-	// A plain configuration value survives as a literal; a credential does not.
-	if allowed := needByName(t, result.Agent, "ALLOWED_PATHS"); allowed.From.Text != "/workspace" {
-		t.Errorf("ALLOWED_PATHS = %+v, want a literal", allowed.From)
-	}
-	apiKey := needByName(t, result.Agent, "API_KEY")
-	if apiKey.From.Text != "" || apiKey.From.EnvFrom != "API_KEY" {
-		t.Errorf("API_KEY = %+v, want envFrom with no literal", apiKey.From)
+	if definition := agentYAML(t, result.Agent); strings.Contains(definition, "npx") || strings.Contains(definition, "abcd1234") {
+		t.Errorf("the stdio server's command or env reached the definition:\n%s", definition)
 	}
 
 	// The imported config is not agent content; the resolver writes that file at
@@ -290,8 +283,47 @@ func TestImportMalformedConfigIsAnError(t *testing.T) {
 	}
 }
 
+// A stdio entry with a bundle named after it is declared by the bundle, and its
+// env map becomes needs.
+func TestImportLocalServerWithBundle(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "filesystem.mcpb"), "bundle")
+	writeFile(t, filepath.Join(dir, ".mcp.json"), `{
+	  "mcpServers": {
+	    "filesystem": {
+	      "command": "npx",
+	      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/workspace"],
+	      "env": {"ALLOWED_PATHS": "/workspace", "API_KEY": "abcd1234"}
+	    }
+	  }
+	}`)
+
+	result, err := Import(ImportOptions{ContextDir: dir, HomeDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.SkippedLocalServers) != 0 {
+		t.Errorf("SkippedLocalServers = %v, want none: the server has a bundle", result.SkippedLocalServers)
+	}
+	// A plain configuration value survives as a literal; a credential does not.
+	if allowed := needByName(t, result.Agent, "ALLOWED_PATHS"); allowed.From.Text != "/workspace" {
+		t.Errorf("ALLOWED_PATHS = %+v, want a literal", allowed.From)
+	}
+	apiKey := needByName(t, result.Agent, "API_KEY")
+	if apiKey.From.Text != "" || apiKey.From.EnvFrom != "API_KEY" {
+		t.Errorf("API_KEY = %+v, want envFrom with no literal", apiKey.From)
+	}
+
+	kitfile := &artifact.KitFile{MCPServers: []artifact.MCPServer{{Name: "filesystem", Path: "filesystem.mcpb"}}}
+	result.AddContentModules(kitfile)
+	if module := moduleByName(t, result.Agent, "filesystem"); module.Source.ModelKit != "./filesystem" {
+		t.Errorf("filesystem module = %+v, want the bundle", module.Source)
+	}
+}
+
 func TestImportEnvVarReferenceBecomesEnvFrom(t *testing.T) {
 	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "srv.mcpb"), "bundle")
 	writeFile(t, filepath.Join(dir, ".mcp.json"), `{
 	  "mcpServers": {
 	    "srv": {"command": "srv", "env": {"MY_VALUE": "${SOME_OTHER_VAR}"}}
@@ -317,6 +349,7 @@ func TestImportIsDeterministic(t *testing.T) {
 	    "mango": {"url": "https://m.example.com/mcp", "type": "http"}
 	  }
 	}`)
+	writeFile(t, filepath.Join(dir, "alpha.mcpb"), "bundle")
 
 	first, err := Import(ImportOptions{ContextDir: dir, HomeDir: t.TempDir()})
 	if err != nil {
@@ -343,6 +376,7 @@ func TestImportedDefinitionValidates(t *testing.T) {
 	    "filesystem": {"command": "npx", "args": ["-y", "server"], "env": {"LOG_LEVEL": "debug"}}
 	  }
 	}`)
+	writeFile(t, filepath.Join(dir, "filesystem.mcpb"), "bundle")
 
 	result, err := Import(ImportOptions{ContextDir: dir, HomeDir: t.TempDir()})
 	if err != nil {
@@ -681,8 +715,8 @@ func TestImportExistingDefinitionIsPackagedNotModified(t *testing.T) {
 	if result.Agent != nil {
 		t.Errorf("no agent block may be generated beside an existing definition, got %+v", result.Agent)
 	}
-	if len(result.Sources) != 0 || len(result.UnvendoredServers) != 0 {
-		t.Errorf("framework config must not be imported: sources=%v unvendored=%v", result.Sources, result.UnvendoredServers)
+	if len(result.Sources) != 0 || len(result.SkippedLocalServers) != 0 {
+		t.Errorf("framework config must not be imported: sources=%v skipped=%v", result.Sources, result.SkippedLocalServers)
 	}
 	if !slices.Contains(result.PromptPaths, "CLAUDE.md") {
 		t.Errorf("PromptPaths = %v, the agent's content is still collected", result.PromptPaths)
@@ -810,5 +844,45 @@ func TestImportBothFilesOnlyOneADefinition(t *testing.T) {
 	}
 	if result.DefinitionPath != HiddenDefinitionFileName {
 		t.Errorf("DefinitionPath = %q, want %q", result.DefinitionPath, HiddenDefinitionFileName)
+	}
+}
+
+func TestImportSkipsServersWithCredentialsInURL(t *testing.T) {
+	const password = "hunter2pass"
+	const token = "ghp_0123456789abcdefghijABCDEFGHIJ012345"
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, ".mcp.json"), `{"mcpServers": {
+		"url-userinfo": {"type": "http", "url": "https://user:`+password+`@mcp.example.com/mcp"},
+		"url-query": {"type": "http", "url": "https://mcp.example.com/mcp?api_key=`+token+`"},
+		"plain-remote": {"type": "http", "url": "https://mcp.example.com/mcp?region=us-east-2"}
+	}}`)
+
+	result, err := Import(ImportOptions{ContextDir: dir, HomeDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var imported []string
+	for _, module := range result.Agent.Includes {
+		imported = append(imported, module.Name)
+	}
+	if want := []string{"plain-remote"}; !slices.Equal(imported, want) {
+		t.Errorf("imported %v, want %v", imported, want)
+	}
+
+	warnings := strings.Join(result.Warnings, "\n")
+	for server, where := range map[string]string{
+		"url-userinfo": "its url",
+		"url-query":    "query parameter api_key of its url",
+	} {
+		if !strings.Contains(warnings, `"`+server+`"`) || !strings.Contains(warnings, where) {
+			t.Errorf("no warning that %s was skipped for %s:\n%s", server, where, warnings)
+		}
+	}
+	// Neither the Kitfile content nor the report may carry the values.
+	for _, text := range []string{agentYAML(t, result.Agent), warnings, strings.Join(result.DroppedValues, "\n")} {
+		if strings.Contains(text, password) || strings.Contains(text, token) {
+			t.Errorf("a credential was written out:\n%s", text)
+		}
 	}
 }
