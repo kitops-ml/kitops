@@ -18,6 +18,8 @@ package kitfile
 
 import (
 	"fmt"
+	"path"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -58,7 +60,21 @@ func (fc *FilterConf) MatchesField(field string) bool {
 	if len(fc.Filters) == 0 {
 		return true
 	}
-	return slices.Contains(fc.Filters, field)
+	for _, filter := range fc.Filters {
+		if filter == field {
+			return true
+		}
+		// Kitfile paths are relative to the context directory, so "./README.md",
+		// "README.md" and "data/" vs "data" name the same layer.
+		if filter != "" && field != "" && cleanLayerPath(filter) == cleanLayerPath(field) {
+			return true
+		}
+	}
+	return false
+}
+
+func cleanLayerPath(p string) string {
+	return path.Clean(filepath.ToSlash(p))
 }
 
 // ParseFilter parses a filter string and returns a FilterConf.
