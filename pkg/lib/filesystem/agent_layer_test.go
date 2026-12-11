@@ -19,7 +19,10 @@ package filesystem
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/kitops-ml/kitops/pkg/artifact"
 )
 
 func TestIsAgentDefinitionLayer(t *testing.T) {
@@ -72,6 +75,54 @@ func TestIsAgentDefinitionLayer(t *testing.T) {
 			}
 			if got != tt.want {
 				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAgentDefinitionEntry(t *testing.T) {
+	dir := t.TempDir()
+	definition := "apiVersion: kitops.org/v1\nkind: AgentDefinition\nspec:\n  framework: claude-code\n"
+	for name, contents := range map[string]string{
+		"agent-definition.yaml":  definition,
+		".agent-definition.yaml": definition,
+		"main.py":                "print()\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(contents), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tests := []struct {
+		name    string
+		paths   []string
+		want    int
+		wantErr string
+	}{
+		{name: "no code", want: -1},
+		{name: "no definition", paths: []string{"main.py"}, want: -1},
+		{name: "one definition", paths: []string{"main.py", "agent-definition.yaml"}, want: 1},
+		{name: "directory holding definitions", paths: []string{"."}, want: -1},
+		{name: "both spellings", paths: []string{"agent-definition.yaml", "main.py", ".agent-definition.yaml"}, wantErr: "agent-definition.yaml and .agent-definition.yaml"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			kitfile := &artifact.KitFile{}
+			for _, path := range tt.paths {
+				kitfile.Code = append(kitfile.Code, artifact.Code{Path: path})
+			}
+			got, err := agentDefinitionEntry(kitfile, dir)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("err = %v, want it to contain %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Errorf("got %d, want %d", got, tt.want)
 			}
 		})
 	}
