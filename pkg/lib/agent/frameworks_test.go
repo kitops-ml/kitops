@@ -17,6 +17,7 @@
 package agent
 
 import (
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -62,8 +63,11 @@ func TestUserSkillsDirHonorsEnvironmentOverride(t *testing.T) {
 	if claudeCode == nil {
 		t.Fatal("claude-code row missing")
 	}
-	t.Setenv("CLAUDE_CONFIG_DIR", "/tmp/custom-claude")
-	if got, want := claudeCode.UserSkillsDir(), "/tmp/custom-claude/skills"; got != want {
+	configDir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", configDir)
+	if got, want := claudeCode.UserSkillsDir(), filepath.Join(configDir, "skills"); got != want {
 		t.Errorf("UserSkillsDir() = %q, want %q", got, want)
 	}
 }
+
+// AGENT_MODIFIED: Human review required before merge
