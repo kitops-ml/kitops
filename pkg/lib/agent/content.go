@@ -27,9 +27,9 @@ import (
 // AddContentModules adds to the generated agent block an mcp module for each
 // mcpServers entry of the Kitfile and a skill module for each prompts entry
 // that is an imported skill, each with a relative source.modelkit naming the
-// entry. A bundle named like a local server imported as a command is that
-// server's vendored form and replaces the command; a bundle named like a
-// remote server is left undeclared and reported.
+// entry. A bundle named like a skipped local server is that server's bundle
+// and takes it off the skipped list; a bundle named like a remote server is
+// left undeclared and reported.
 func (r *ImportResult) AddContentModules(kf *artifact.KitFile) {
 	if r.Agent == nil || kf == nil {
 		return
@@ -47,13 +47,7 @@ func (r *ImportResult) AddContentModules(kf *artifact.KitFile) {
 		idx := r.moduleIndex(server.Name)
 		if idx < 0 {
 			r.Agent.Includes = append(r.Agent.Includes, module)
-			continue
-		}
-		existing := r.Agent.Includes[idx]
-		if existing.Type == artifact.AgentModuleMCP && existing.Source != nil && existing.Source.Command != "" {
-			module.Config = existing.Config
-			r.Agent.Includes[idx] = module
-			r.UnvendoredServers = slices.DeleteFunc(r.UnvendoredServers, func(name string) bool { return name == server.Name })
+			r.SkippedLocalServers = slices.DeleteFunc(r.SkippedLocalServers, func(name string) bool { return name == server.Name })
 			continue
 		}
 		r.Warnings = append(r.Warnings, fmt.Sprintf("MCP bundle %s has the same name as the imported module %q; the bundle is packed but not declared in agent.includes. Rename one of them to declare both", server.Path, server.Name))

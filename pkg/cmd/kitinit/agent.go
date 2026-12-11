@@ -28,10 +28,9 @@ import (
 )
 
 // importAgent derives an Agent Definition from the agent configuration already
-// present in the target directory. Detection is automatic: any project-scoped
-// agent source produces an agent ModelKit.
+// present in the target directory. It runs only with --agent.
 func importAgent(opts *initOptions) (*agent.ImportResult, error) {
-	if opts.ignoreAgent || opts.remote {
+	if !opts.agent || opts.remote {
 		return &agent.ImportResult{}, nil
 	}
 	homeDir, err := os.UserHomeDir()
@@ -49,15 +48,22 @@ func importAgent(opts *initOptions) (*agent.ImportResult, error) {
 	})
 }
 
+// noAgentFoundMessage explains why '--agent' found nothing to package.
+func noAgentFoundMessage(result *agent.ImportResult, path string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "No agent configuration found in %s: no %s directory, MCP config, skills or agent definition file.",
+		path, strings.Join(agent.ProjectDirs(), " or "))
+	if len(result.NearMiss) > 0 {
+		fmt.Fprintf(&b, " Found %s, which alone does not make an agent project.", strings.Join(result.NearMiss, ", "))
+	}
+	b.WriteString(" Use '--agent-framework' to name the framework, or run without '--agent' for an ordinary ModelKit")
+	return b.String()
+}
+
 // printAgentReport names every module created, every need declared, every
 // literal dropped and every path packed, so the developer can check the import.
 func printAgentReport(result *agent.ImportResult) {
 	if !result.Found() {
-		if len(result.NearMiss) > 0 {
-			output.Infof("\nNo agent configuration detected: found %s, but no %s directory. It is packed as a prompt; no agent block was added.",
-				strings.Join(result.NearMiss, ", "), strings.Join(agent.ProjectDirs(), " or "))
-		}
-		printSkipped(result)
 		return
 	}
 
@@ -111,11 +117,11 @@ func printAgentReport(result *agent.ImportResult) {
 			fmt.Fprintf(&b, "  %-40s mcp bundle\n", path)
 		}
 	}
-	b.WriteString("\nThe rest of this directory is the agent's subject, not its contents, and is not packed.\nUse '--ignore-agent' to classify the directory as an ordinary ModelKit instead.\n")
+	b.WriteString("\nThe rest of this directory is the agent's subject, not its contents, and is not packed.\nRun without '--agent' to classify the directory as an ordinary ModelKit instead.\n")
 
-	if len(result.UnvendoredServers) > 0 {
-		fmt.Fprintf(&b, "\n%d local server(s) recorded as commands: %s.\nThey run as recorded by 'kit launch' here. Vendor them into MCP bundles before pushing.\n",
-			len(result.UnvendoredServers), strings.Join(result.UnvendoredServers, ", "))
+	if len(result.SkippedLocalServers) > 0 {
+		fmt.Fprintf(&b, "\n%d local server(s) not imported: %s.\nA definition declares a local MCP server by its MCP bundle. Add a bundle named\nafter each server (<name>.mcpb) to this directory and run 'kit init --agent' again.\n",
+			len(result.SkippedLocalServers), strings.Join(result.SkippedLocalServers, ", "))
 	}
 
 	output.Infof("%s", b.String())
@@ -150,21 +156,18 @@ func printSkipped(result *agent.ImportResult) {
 
 func describeModule(module artifact.AgentModule) string {
 	if module.Source == nil {
-		return module.Type
+		return string(module.Type)
 	}
 	switch {
 	case module.Source.Endpoint != "":
 		return fmt.Sprintf("remote  %s (%s)", module.Source.Endpoint, module.Transport)
-	case module.Source.Command != "":
-		command := strings.TrimSpace(module.Source.Command + " " + strings.Join(module.Source.Args, " "))
-		return fmt.Sprintf("local   %s", command)
 	case module.Source.ModelKit != "":
 		if name, relative := artifact.RelativeModelKitName(module.Source.ModelKit); relative {
 			return fmt.Sprintf("packed  %s (in this ModelKit)", name)
 		}
 		return fmt.Sprintf("modelkit %s", module.Source.ModelKit)
 	default:
-		return module.Type
+		return string(module.Type)
 	}
 }
 

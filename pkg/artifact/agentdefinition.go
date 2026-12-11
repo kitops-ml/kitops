@@ -32,8 +32,7 @@ const (
 	// file, for projects that keep tool configuration out of the directory listing.
 	HiddenAgentDefinitionFileName = "." + AgentDefinitionFileName
 
-	// AgentDefinitionKind is the kind of an Agent Definition document.
-	AgentDefinitionKind = "AgentDefinition"
+	agentDefinitionKind = "AgentDefinition"
 )
 
 // IsAgentDefinitionFileName reports whether name is one of the two accepted
@@ -60,7 +59,7 @@ func DetectAgentDefinition(r io.Reader) (isDefinition bool, framework string, er
 			}
 			return false, "", fmt.Errorf("failed to parse agent definition: %w", err)
 		}
-		if doc.Kind == AgentDefinitionKind {
+		if doc.Kind == agentDefinitionKind {
 			return true, doc.Spec.Framework, nil
 		}
 	}
