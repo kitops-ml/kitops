@@ -18,7 +18,6 @@ package pack
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -106,12 +105,6 @@ func runCommand(opts *packOptions) func(cmd *cobra.Command, args []string) error
 			return output.Fatalf("Invalid arguments: %s", err)
 		}
 
-		// Change working directory to context path to make sure relative paths within
-		// tarballs are correct. This is the equivalent of using the -C parameter for tar
-		if err := os.Chdir(opts.contextDir); err != nil {
-			return output.Fatalf("Failed to use context path %s: %s", opts.contextDir, err)
-		}
-
 		err = runPack(cmd.Context(), opts)
 		if err != nil {
 			return output.Fatalf("Failed to pack model kit: %s", err)
@@ -134,6 +127,8 @@ func (opts *packOptions) complete(cmd *cobra.Command, args []string) error {
 			return err
 		}
 		opts.modelFile = foundModel
+	} else if opts.modelFile != "-" && !filepath.IsAbs(opts.modelFile) {
+		opts.modelFile = filepath.Join(opts.contextDir, opts.modelFile)
 	}
 
 	configHome, ok := ctx.Value(constants.ConfigKey{}).(string)

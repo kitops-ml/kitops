@@ -8,6 +8,8 @@ An Agent Definition travels in a ModelKit in one of two forms (section 4): as an
 
 An **agent resolver** is any runtime that can read an Agent Definition, resolve its references, and produce a running agent. Resolvers differ in what they guarantee, not in how they read the definition: a developer tool that runs the agent locally and a governed runtime that adds a gateway, policy enforcement and audit read the same document. Section 11 lists what a conforming resolver must do.
 
+The **gateway** is the part of the resolver through which the agent runtime's HTTPS traffic leaves and which reaches LLM providers and remote MCP servers on the agent's behalf. A **provider host** is a host whose connections the gateway terminates to apply policy to LLM traffic. The set of provider hosts belongs to the resolver, not to the definition.
+
 ---
 
 ## 2. Conventions
@@ -119,11 +121,11 @@ model:
 
 The file has two accepted names. `agent-definition.yaml` is the conventional one; `.agent-definition.yaml` serves projects that keep tool configuration out of the directory listing. They are two spellings of one file, not two files: a ModelKit carries at most one of them.
 
-A ModelKit MAY contain at most one document with `kind: AgentDefinition` across all files in the code layer, and that includes a ModelKit carrying both spellings of the file. A YAML file MAY contain multiple documents separated by `---`; the resolver MUST locate the first document with `kind: AgentDefinition` and consume it. The match is on the document's `kind`, not on the filename: a file by either name holding something else is not a definition.
+A definition file is a `code` entry whose `path` is a file by one of those names and which holds a document with `kind: AgentDefinition`. Both conditions hold or the file is not a definition: a file by either name holding something else is an ordinary code file, and so is a file by another name, or inside a directory entry, that happens to hold such a document. A packer applies this test to decide which code layer to mark (section 4.4), and MUST reject a Kitfile whose `code` entries include more than one definition file. A YAML file MAY contain multiple documents separated by `---`; the definition is the first document with `kind: AgentDefinition`.
 
 ### 4.3 Precedence
 
-When a Kitfile has an `agent:` block, that block is the Agent Definition, and a resolver MUST NOT consult any definition file in the code layer. Without a block, the definition is the single `kind: AgentDefinition` document in the code layer. A resolver that finds a block and a definition file together SHOULD report that the file was shadowed, naming it, so that a developer who edits the file and sees no effect can tell why.
+When a Kitfile has an `agent:` block, that block is the Agent Definition, and a resolver MUST NOT consult any definition file in the code layer. Without a block, the definition is the definition file in the code layer marked as holding one (section 4.4). A resolver that finds a block and a definition file together SHOULD report that the file was shadowed, naming it, so that a developer who edits the file and sees no effect can tell why.
 
 The precedence is deliberate. The Kitfile is the one manifest every ModelKit has and every consumer reads first, so a block there is always found without fetching a layer; ranking it first keeps resolution decidable from the config alone in the common case. It also means a definition file can be overridden without being edited: a team can repackage a published agent with a Kitfile block in front of its definition, leaving the original file intact in the layer for reference.
 
@@ -135,13 +137,13 @@ Packing turns each part of an agent's Kitfile into a part of the ModelKit:
 |----------------|------------------------|
 | `agent:` block, KitOps format | inside the config blob, which is the Kitfile itself |
 | `agent:` block, ModelPack format | inside the `ml.kitops.modelkit.kitfile` manifest annotation, where KitOps keeps the whole Kitfile when the config is a ModelPack config |
-| Definition file | its own code layer (`application/vnd.kitops.modelkit.code.v1.tar`), with `org.cncf.model.filepath` naming the file and `ml.kitops.modelkit.layer-subtype: agent` marking the layer |
+| Definition file | its own code layer, in any media type a code layer takes (`application/vnd.kitops.modelkit.code.v1.tar`, for one), with `org.cncf.model.filepath` naming the file and `ml.kitops.modelkit.layer-subtype: agent` marking the layer |
 | Prompts, rules, local skills | prompt layers: the code media type with `ml.kitops.modelkit.layer-subtype: prompt` |
 | `.mcpb` bundles | MCPB layers (`application/vnd.kitops.modelkit.mcpb.v1.raw`), one per `mcpServers` entry, per the Kitfile reference |
 
 An **agent ModelKit** carries the definition and the agent's content — prompts, rules, local skills, bundles — and not the repository the agent works on. The repository is the agent's subject: a resolver runs the agent in a working directory of the operator's choosing, and an artifact that also carried the code it was authored in could not be run anywhere else.
 
-A packer MUST set the annotation `ml.kitops.modelkit.layer-subtype: agent` on the code layer that holds a definition file, and MUST NOT set it on any other layer. The annotation marks the layer as holding the definition and nothing more: it carries no field of the definition. A layer so marked holds exactly one file, the definition, so that it can be fetched on its own and a consumer can tell from the manifest alone that a ModelKit carries a definition file. Locating the definition follows section 4.3: the resolver reads the config first, and only when it holds no `agent:` block does it look for the marked layer. A ModelKit packed before this annotation existed carries its definition file in an unmarked code layer, so a resolver that finds no marked layer MUST fall back to scanning the code layers for the document; the annotation's absence never means "no definition".
+A packer MUST set the annotation `ml.kitops.modelkit.layer-subtype: agent` on the code layer that holds a definition file, and MUST NOT set it on any other layer. The annotation marks the layer as holding the definition and nothing more: it carries no field of the definition. A layer so marked holds exactly one file, the definition, so that it can be fetched on its own and a consumer can tell from the manifest alone that a ModelKit carries a definition file. Locating the definition follows section 4.3: the resolver reads the config first, and only when it holds no `agent:` block does it look for the marked layer. A ModelKit with neither a block nor a marked layer carries no Agent Definition, whatever its code layers hold. A resolver MAY also scan unmarked code layers for a definition file, so that ModelKits packed for this specification's predecessor, before the annotation existed, keep resolving; a resolver that does so MUST document it.
 
 ---
 
@@ -208,7 +210,7 @@ from:
 from:
   text: <string>
 
-# macOS Keychain entry
+# Host keychain entry
 from:
   keychain:
     service: <string>
@@ -226,11 +228,11 @@ from:
     audience: <audience>
 ```
 
-The `keychain` resolver reads an existing item from the host keychain; both `service` and `account` are required. A published definition SHOULD declare a bare need (section 6.3), which falls back to the keychain under the resolver's own convention, or leave the source to an operator-side override (section 6.4), rather than name a host's keychain layout.
+The `keychain` resolver reads an existing item from the host's credential store: Keychain on macOS, the Secret Service on Linux, Credential Manager on Windows, or whatever the host platform provides. The kind names no platform. Both `service` and `account` are required and together identify the item; how they map onto a given store's own item attributes is the resolver's choice, which it MUST document. A published definition SHOULD declare a bare need (section 6.3), which falls back to the keychain under the resolver's own convention, or leave the source to an operator-side override (section 6.4), rather than name a host's keychain layout.
 
 The `oidc` resolver MUST be used with `target: file`. The resolver writes a signed JWT (the agent's workload identity token) to `mountPath`. Downstream tools, such as the AWS SDK reading `AWS_WEB_IDENTITY_TOKEN_FILE`, exchange it for short-lived credentials at the cloud provider.
 
-This specification enumerates the resolver kinds defined for this revision. A conforming resolver MUST implement every kind defined here. New resolver kinds (e.g., `kubernetesSecret`, `azureKeyVault`, `awsSecretsManager`) are added through normal revision of this specification, not through operator-level extension. Unknown resolver kinds MUST cause a validation error rather than silent fallthrough.
+This specification enumerates the resolver kinds defined for this revision. A conforming resolver SHOULD implement every kind defined here. New resolver kinds (e.g., `kubernetesSecret`, `azureKeyVault`, `awsSecretsManager`) are added through normal revision of this specification, not through operator-level extension. Unknown resolver kinds MUST cause a validation error rather than silent fallthrough.
 
 A gateway consumer (section 6.5) applies a need's value as a static secret, so it MUST reference a need with `target: env`; a need the `oidc` resolver produces is a file and cannot be referenced by one.
 
@@ -604,7 +606,9 @@ A skill packed in `prompts:` that no module names is still mounted with the Mode
 
 `spec.egress` declares the hosts the agent runtime may reach beyond what its modules already provide: source hosting, package registries, internal services. Each entry is a string, which grants reachability, an object, which also names headers the gateway sets on every request to the host, or a registry entry, which also has the gateway sign in to a container registry with the login the host holds (section 9.7).
 
-The **gateway** is the part of the resolver through which the agent runtime's HTTPS traffic leaves and which reaches LLM providers and remote MCP servers on the agent's behalf. A **provider host** is a host whose connections the gateway terminates to apply policy to LLM traffic. The set of provider hosts belongs to the resolver, not to the definition.
+The gateway and provider hosts are defined in section 1.
+
+Egress is closed by default. The agent runtime reaches the hosts its modules provide and the hosts `spec.egress` lists, and no others: where `spec.egress` is absent or empty, it reaches nothing beyond its modules. A resolver MUST refuse a connection to a host that neither a module nor an entry admits.
 
 Entries apply to the agent runtime, to the processes it spawns, and to local MCP servers alike.
 
@@ -661,7 +665,7 @@ An object entry names one host and the headers the gateway sets on its requests:
 | `host` | Yes | An exact DNS name. Port 443 is implied. |
 | `headers` | Yes | Map of header name → value. A value is a string, a literal or containing `${needs.NAME}` references, or a mapping with the single key `basic`. |
 
-An object entry grants what the string entry for its host would grant, and also requires the gateway to apply its headers (section 9.4).
+An object entry grants what the string entry for its host would grant, and also requires the gateway to apply its headers (section 9.4). The headers are not a condition of access. They are how a credential reaches the host without reaching the agent: the gateway sets them on the agent's requests, and each need they reference is withheld from the agent runtime (section 6.5).
 
 Constraints:
 
@@ -669,7 +673,7 @@ Constraints:
 - An object entry without `headers` MUST be treated exactly as the string entry for its `host`, including the wildcard and `tcp://` forms of section 9.2; the constraints below apply only to an entry that carries `headers`.
 - Each header name MUST be a valid HTTP field name. It MUST NOT be `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Keep-Alive`, `TE`, `Trailer` or `Upgrade`, and MUST NOT begin with `Proxy-`, compared without regard to case. The gateway owns those.
 - A header value follows the rules for header interpolation in section 8.2: `NAME` MUST match a need declared in `spec.needs`, a reference to a need with `target: file` MUST be rejected, and any other `${...}` token MUST be rejected. The value is substituted in the gateway at request time, and the agent never receives it (section 6.5).
-- A header value MAY instead be a mapping with the single key `basic`, whose value is a string template under the same rules. The gateway renders the template, encodes the result in base64 and sends `Basic`, a space, and the encoding. A credential a service expects as a Basic user-password pair (RFC 7617) is written `basic: "user:${needs.NAME}"`, and the need holds the raw secret. A mapping with any other key, or with more than one key, MUST be rejected, as MUST a `basic` template that is empty.
+- A header value MAY instead be a mapping with the single key `basic`, whose value is a string template under the same rules. The gateway renders the template, encodes the result in base64 and sends `Basic`, a space, and the encoding. A credential a service expects as a Basic user-password pair (RFC 7617) is written `basic: "user:${needs.NAME}"`, and the need holds the raw secret. That is what the form is for: secret stores hold the raw token, and a need that had to hold the encoded pair could serve no other consumer of the same token. A mapping with any other key, or with more than one key, MUST be rejected, as MUST a `basic` template that is empty.
 - An empty or null value MUST be rejected.
 - A host MUST appear in at most one object entry per document.
 
@@ -689,7 +693,7 @@ The resolver MUST reject the definition if:
 
 ### 9.6 Unresolved needs
 
-A header whose value references an optional need that failed to resolve is dropped from its object entry; the gateway does not apply it. An object entry left with no headers remains in the resolved set as the string entry for its host. A required need that fails to resolve aborts resolution (section 6.6).
+An object entry with a header whose value references an optional need that failed to resolve is dropped from the resolved set whole: the gateway applies none of its headers, and the entry grants nothing. The resolver MUST report each entry it dropped. A definition that wants the host reachable either way also lists it in a string entry (section 9.2). A required need that fails to resolve aborts resolution (section 6.6).
 
 ### 9.7 Registry entries
 
@@ -868,7 +872,7 @@ The AWS SDK in the cloudwatch MCP respects the standard `AWS_WEB_IDENTITY_TOKEN_
 
 A resolver conforms to this specification when it meets every requirement below. Each item names the section that defines it, except the few that are stated only here. A conforming resolver MUST:
 
-1. Pull a ModelKit and locate the Agent Definition (section 4): the Kitfile's `agent:` block when there is one, otherwise the document with `kind: AgentDefinition` in its code layer. If neither exists, the ModelKit is not a valid agent ModelKit. If more than one such document exists in the code layer, the resolver MUST reject.
+1. Pull a ModelKit and locate the Agent Definition (section 4): the Kitfile's `agent:` block when there is one, otherwise the definition file in the code layer marked `ml.kitops.modelkit.layer-subtype: agent`. If neither exists, the ModelKit is not a valid agent ModelKit. If more than one layer is so marked, the resolver MUST reject.
 2. Parse the Agent Definition and validate it per section 5: its `spec` in either form, and `apiVersion` and `kind` in file form. Reject a field this specification does not define.
 3. Normalize `needs` defaults, resolve every need and then configure the modules, in the order of section 6.6, rejecting when a required need fails to resolve and skipping an optional one with a warning.
 4. Deliver `env`-target needs as environment variables in the agent runtime, except needs withheld under section 6.5, which receive their placeholder or nothing as that section requires. Deliver `file`-target needs as files at their declared `mountPath`, on a non-persistent filesystem.
@@ -884,7 +888,7 @@ A resolver conforms to this specification when it meets every requirement below.
 14. Validate `spec.egress` per section 9.
 15. Withhold every need a gateway consumer references, and the provider variable names of each `llm` module that declares `credential`, from the agent runtime and local MCP servers, delivering a placeholder where section 6.5 requires one, in the form of Appendix A.1, and report each need it withheld.
 16. Apply every object egress entry at the gateway as Appendix A.4 requires, or reject the definition.
-17. Skip, and report, each `llm` module whose `credential` names an optional need that failed to resolve, and drop each remote MCP or egress header that references one (sections 8.1, 8.2 and 9.6).
+17. Skip, and report, each `llm` module whose `credential` names an optional need that failed to resolve, drop each remote MCP header that references one, and drop, and report, each egress object entry with a header that references one (sections 8.1, 8.2 and 9.6).
 18. Apply every registry entry at the gateway as section 9.7 and Appendix A.5 require, with the login the host's registry login store holds for the registry, never delivering that login to the agent runtime, and report each registry entry for which the store holds no login.
 19. Record each value given to the gateway for a gateway consumer, with the consumer and its source, and never the value itself, and withhold the value when that record cannot be written.
 
@@ -945,4 +949,5 @@ For each registry entry in the resolved set, the gateway MUST sign in to the reg
 
 The login MUST NOT reach the agent runtime. The resolver MUST NOT deliver it as an environment variable, as a file or as an entry in the agent runtime's own registry login store, and that store MUST hold no login for the entry's hosts. The audit log records the registry as `oci://<registry>` and never the login (section 11).
 
-Where the store holds no login for the registry, the resolver MUST report it at agent start and the gateway sets no `Authorization`: the agent reaches the registry as an anonymous client, and public content stays reachable. ---
+Where the store holds no login for the registry, the resolver MUST report it at agent start and the gateway sets no `Authorization`: the agent reaches the registry as an anonymous client, and public content stays reachable.
+
