@@ -72,6 +72,7 @@ func ParseFilter(filter string) (*FilterConf, error) {
 	conf := &FilterConf{}
 
 	for filterType := range strings.SplitSeq(typesAndIds[0], ",") {
+		filterType = strings.TrimSpace(filterType)
 		if !slices.Contains(validFilterTypes, filterType) {
 			return nil, fmt.Errorf("invalid filter type %s (must be one of %s)", filterType, strings.Join(validFilterTypes, ", "))
 		}
@@ -83,7 +84,13 @@ func ParseFilter(filter string) (*FilterConf, error) {
 		return conf, nil
 	}
 
-	conf.Filters = strings.Split(typesAndIds[1], ",")
+	for value := range strings.SplitSeq(typesAndIds[1], ",") {
+		// An empty value (from "datasets:train," or "model:") would match
+		// every layer that has no name, so skip it.
+		if value = strings.TrimSpace(value); value != "" {
+			conf.Filters = append(conf.Filters, value)
+		}
+	}
 	return conf, nil
 }
 
