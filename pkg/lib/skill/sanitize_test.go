@@ -41,6 +41,10 @@ func Test_sanitizeName(t *testing.T) {
 		{"a/b/c", "a-b-c"},
 		{"hello_world.v2", "hello_world.v2"},
 		{strings.Repeat("a", 300), strings.Repeat("a", 255)},
+		// The 255-byte cut lands on a separator; it must still be trimmed.
+		{strings.Repeat("a", 254) + " skill", strings.Repeat("a", 254)},
+		{strings.Repeat("a", 253) + "...skill", strings.Repeat("a", 253)},
+		{"...." + strings.Repeat("a", 254) + ".b", strings.Repeat("a", 254)},
 	}
 
 	for _, tt := range tests {
