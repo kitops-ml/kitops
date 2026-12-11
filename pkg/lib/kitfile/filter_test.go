@@ -292,6 +292,8 @@ func TestLayerMatchesAnyFilter_EquivalentPaths(t *testing.T) {
 		{"different path", "docs:./LICENSE", artifact.Docs{Path: "README.md"}, false},
 		{"exact name still matches", "datasets:my-dataset", artifact.DataSet{Name: "my-dataset", Path: "data"}, true},
 		{"empty filter does not match root path", "code:", artifact.Code{Path: "."}, false},
+		{"names are not path-normalised", "datasets:./bar", artifact.DataSet{Name: "bar", Path: "other.csv"}, false},
+		{"path still normalised next to a name", "datasets:./bar", artifact.DataSet{Name: "other", Path: "bar"}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

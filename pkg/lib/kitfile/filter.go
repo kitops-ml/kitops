@@ -60,13 +60,21 @@ func (fc *FilterConf) MatchesField(field string) bool {
 	if len(fc.Filters) == 0 {
 		return true
 	}
+	return slices.Contains(fc.Filters, field)
+}
+
+// MatchesPath is like MatchesField for a layer path: Kitfile paths are
+// relative to the context directory, so "./README.md", "README.md" and
+// "data/" vs "data" name the same layer.
+func (fc *FilterConf) MatchesPath(layerPath string) bool {
+	if fc.MatchesField(layerPath) {
+		return true
+	}
+	if layerPath == "" {
+		return false
+	}
 	for _, filter := range fc.Filters {
-		if filter == field {
-			return true
-		}
-		// Kitfile paths are relative to the context directory, so "./README.md",
-		// "README.md" and "data/" vs "data" name the same layer.
-		if filter != "" && field != "" && cleanLayerPath(filter) == cleanLayerPath(field) {
+		if filter != "" && cleanLayerPath(filter) == cleanLayerPath(layerPath) {
 			return true
 		}
 	}
@@ -125,21 +133,21 @@ func LayerMatchesAnyFilter(layer any, filters []FilterConf) bool {
 		}
 		return false
 	case artifact.Model:
-		return matchesFilters(BaseTypeModel, l.Name, filters) || matchesFilters(BaseTypeModel, l.Path, filters)
+		return matchesFilters(BaseTypeModel, l.Name, filters) || matchesPathFilters(BaseTypeModel, l.Path, filters)
 	case artifact.ModelPart:
-		return matchesFilters(BaseTypeModel, l.Name, filters) || matchesFilters(BaseTypeModel, l.Path, filters)
+		return matchesFilters(BaseTypeModel, l.Name, filters) || matchesPathFilters(BaseTypeModel, l.Path, filters)
 	case artifact.Docs:
 		// Docs does not have an ID/name field so we can only match on path
-		return matchesFilters(BaseTypeDocs, l.Path, filters)
+		return matchesPathFilters(BaseTypeDocs, l.Path, filters)
 	case artifact.DataSet:
-		return matchesFilters(BaseTypeDatasets, l.Name, filters) || matchesFilters(BaseTypeDatasets, l.Path, filters)
+		return matchesFilters(BaseTypeDatasets, l.Name, filters) || matchesPathFilters(BaseTypeDatasets, l.Path, filters)
 	case artifact.Code:
 		// Code does not have a ID/name field so we can only match on path
-		return matchesFilters(BaseTypeCode, l.Path, filters)
+		return matchesPathFilters(BaseTypeCode, l.Path, filters)
 	case artifact.Prompt:
-		return matchesFilters(BaseTypePrompts, l.Name, filters) || matchesFilters(BaseTypePrompts, l.Path, filters)
+		return matchesFilters(BaseTypePrompts, l.Name, filters) || matchesPathFilters(BaseTypePrompts, l.Path, filters)
 	case artifact.MCPServer:
-		return matchesFilters(BaseTypeMCPServers, l.Name, filters) || matchesFilters(BaseTypeMCPServers, l.Path, filters)
+		return matchesFilters(BaseTypeMCPServers, l.Name, filters) || matchesPathFilters(BaseTypeMCPServers, l.Path, filters)
 	default:
 		return false
 	}
@@ -148,6 +156,15 @@ func LayerMatchesAnyFilter(layer any, filters []FilterConf) bool {
 func matchesFilters(baseType BaseType, field string, filterConfs []FilterConf) bool {
 	for _, filterConf := range filterConfs {
 		if filterConf.Matches(baseType, field) {
+			return true
+		}
+	}
+	return false
+}
+
+func matchesPathFilters(baseType BaseType, layerPath string, filterConfs []FilterConf) bool {
+	for _, filterConf := range filterConfs {
+		if filterConf.MatchesBaseType(baseType) && filterConf.MatchesPath(layerPath) {
 			return true
 		}
 	}
