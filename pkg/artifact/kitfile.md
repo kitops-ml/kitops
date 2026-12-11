@@ -97,7 +97,9 @@ This section provides general information about the AI/ML project.
     - `headers`: Headers sent to a remote `mcp` module's endpoint. Values may reference needs as `${needs.NAME}`.
     - `tools`: The tools of an `mcp` module's server the agent may reach, as the server names them. Omitted means every tool; an empty list is invalid.
     - `config`: Non-secret settings passed to the module.
-  - `egress`: List of hosts the agent runtime may reach beyond its modules (Agent Definition Specification §9). An entry is a host name, a `*.` wildcard, `tcp://host:port` or `oci://registry`.
+  - `egress`: List of hosts the agent runtime may reach beyond its modules (Agent Definition Specification §9). An entry is a host name, a `*.` wildcard, `tcp://host:port` or `oci://registry`, or a mapping that also names headers the gateway sets on requests to the host.
+    - `host`: An exact host name.
+    - `headers`: Header name to value. A value is a string, which may reference needs as `${needs.NAME}`, or a mapping with the single key `basic`, whose value is sent as HTTP Basic credentials.
 
 ### `model`
 

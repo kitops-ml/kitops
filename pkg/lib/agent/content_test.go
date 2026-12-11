@@ -57,29 +57,23 @@ func TestAddContentModulesDeclaresBundlesAndSkills(t *testing.T) {
 	}
 }
 
-func TestAddContentModulesBundleReplacesCommand(t *testing.T) {
+func TestAddContentModulesBundleSettlesLocalServer(t *testing.T) {
 	kf := &artifact.KitFile{MCPServers: []artifact.MCPServer{{Name: "filesystem", Path: "filesystem.mcpb"}}}
 	result := &ImportResult{
-		Agent: &artifact.Agent{Includes: []artifact.AgentModule{
-			{Name: "filesystem", Type: artifact.AgentModuleMCP, Source: &artifact.AgentSource{Command: "npx", Args: []string{"-y", "server-filesystem"}}, Config: map[string]any{"root": "/"}},
-		}},
-		UnvendoredServers: []string{"filesystem", "other"},
+		Agent:               &artifact.Agent{},
+		SkippedLocalServers: []string{"filesystem", "other"},
 	}
 
 	result.AddContentModules(kf)
 
 	if len(result.Agent.Includes) != 1 {
-		t.Fatalf("got %d modules, want the one replaced in place: %+v", len(result.Agent.Includes), result.Agent.Includes)
+		t.Fatalf("got %d modules, want one for the bundle: %+v", len(result.Agent.Includes), result.Agent.Includes)
 	}
-	module := result.Agent.Includes[0]
-	if module.Source.Command != "" || module.Source.ModelKit != "./filesystem" {
-		t.Errorf("module source = %+v, want the bundle in place of the command", module.Source)
+	if module := result.Agent.Includes[0]; module.Source.ModelKit != "./filesystem" {
+		t.Errorf("module source = %+v, want the bundle", module.Source)
 	}
-	if module.Config == nil {
-		t.Errorf("the module's config must survive vendoring")
-	}
-	if len(result.UnvendoredServers) != 1 || result.UnvendoredServers[0] != "other" {
-		t.Errorf("UnvendoredServers = %v, want the vendored server removed", result.UnvendoredServers)
+	if len(result.SkippedLocalServers) != 1 || result.SkippedLocalServers[0] != "other" {
+		t.Errorf("SkippedLocalServers = %v, want the server with a bundle removed", result.SkippedLocalServers)
 	}
 }
 
