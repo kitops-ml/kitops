@@ -277,3 +277,27 @@ func TestFiltersFromUnpackConf(t *testing.T) {
 		})
 	}
 }
+
+func TestLayerMatchesAnyFilter_EquivalentPaths(t *testing.T) {
+	tests := []struct {
+		name   string
+		filter string
+		layer  any
+		want   bool
+	}{
+		{"dot-slash filter, plain path", "docs:./README.md", artifact.Docs{Path: "README.md"}, true},
+		{"plain filter, dot-slash path", "docs:README.md", artifact.Docs{Path: "./README.md"}, true},
+		{"trailing slash", "code:src/", artifact.Code{Path: "src"}, true},
+		{"redundant separators", "datasets:data//train.csv", artifact.DataSet{Path: "./data/train.csv"}, true},
+		{"different path", "docs:./LICENSE", artifact.Docs{Path: "README.md"}, false},
+		{"exact name still matches", "datasets:my-dataset", artifact.DataSet{Name: "my-dataset", Path: "data"}, true},
+		{"empty filter does not match root path", "code:", artifact.Code{Path: "."}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			conf, err := ParseFilter(tt.filter)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, LayerMatchesAnyFilter(tt.layer, []FilterConf{*conf}))
+		})
+	}
+}
