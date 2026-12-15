@@ -2,6 +2,7 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import { Vue3Marquee } from 'vue3-marquee'
 import Accordion from './Accordion.vue'
+import AdopterLogos from './AdopterLogos.vue'
 
 const isSubscribed = ref(false)
 
@@ -135,6 +136,8 @@ onUnmounted(() => {
     </div>
   </div>
 </div>
+
+<AdopterLogos />
 
 <div class="my-32 md:my-40 xl:my-60 px-6 md:px-12 text-center max-w-[1152px] content-container">
   <h2>Why Kitops exists</h2>
