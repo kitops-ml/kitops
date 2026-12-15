@@ -66,5 +66,20 @@ export const listedAdopters: Adopter[] = [
   { name: 'Oak Ridge National Laboratory', url: 'https://www.ornl.gov' },
   { name: 'Pacific Northwest National Laboratory', url: 'https://www.pnnl.gov' },
   { name: 'De Sammensluttede Vognmænd (DSV)', url: 'https://www.dsv.com' },
-  { name: 'Jozu', url: 'https://jozu.com' }
+  { name: 'Jozu', url: 'https://jozu.com' },
+  { name: 'NTT DATA', url: 'https://www.nttdata.com' },
+  { name: 'KARL STORZ', url: 'https://www.karlstorz.com' },
+  { name: 'mmmake', url: 'https://www.mmmake.com' },
+  { name: 'Henkel', url: 'https://www.henkel.com' },
+  { name: 'PepsiCo', url: 'https://www.pepsico.com' },
+  { name: 'imec', url: 'https://www.imec-int.com' },
+  { name: 'Siemens', url: 'https://www.siemens.com' },
+  { name: 'Convex', url: 'https://www.convex.com' },
+  { name: 'Clarivate', url: 'https://clarivate.com' },
+  { name: '4Tel', url: 'https://www.4tel.com.au' },
+  { name: 'Supermicro', url: 'https://www.supermicro.com' },
+  { name: 'Wiz', url: 'https://www.wiz.io' },
+  { name: 'Neo4j', url: 'https://neo4j.com' },
+  { name: 'Johnson & Johnson', url: 'https://www.jnj.com' },
+  { name: 'UKG', url: 'https://www.ukg.com' }
 ]
