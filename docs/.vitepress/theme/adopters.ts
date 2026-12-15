@@ -1,7 +1,11 @@
 export type Adopter = {
   /** Organization name, as it should be displayed. */
   name: string
-  /** Optional logo in `src/public/images/adopters/`. Falls back to the name when absent. */
+  /**
+   * Optional logo, as a URL path to a file in `src/public/images/adopters/`. Falls back to the name when absent.
+   * The home page "Used by teams at" section shows every listed adopter that has a logo, so use an
+   * all-white (#fff) monochrome logo with a transparent background.
+   */
   logo?: string
   /** Rendered width/height of the logo, matching its intrinsic aspect ratio. */
   logoWidth?: number
@@ -66,5 +70,20 @@ export const listedAdopters: Adopter[] = [
   { name: 'Oak Ridge National Laboratory', url: 'https://www.ornl.gov' },
   { name: 'Pacific Northwest National Laboratory', url: 'https://www.pnnl.gov' },
   { name: 'De Sammensluttede Vognmænd (DSV)', url: 'https://www.dsv.com' },
-  { name: 'Jozu', url: 'https://jozu.com' }
+  { name: 'Jozu', url: 'https://jozu.com' },
+  { name: 'NTT DATA', url: 'https://www.nttdata.com', logo: '/images/adopters/ntt-data.svg', logoWidth: 119, logoHeight: 26 },
+  { name: 'KARL STORZ', url: 'https://www.karlstorz.com', logo: '/images/adopters/karl-storz.svg', logoWidth: 113, logoHeight: 40 },
+  { name: 'mmmake', url: 'https://www.mmmake.com', logo: '/images/adopters/mmmake.svg', logoWidth: 96, logoHeight: 30 },
+  { name: 'Henkel', url: 'https://www.henkel.com', logo: '/images/adopters/henkel.svg', logoWidth: 64, logoHeight: 36 },
+  { name: 'PepsiCo', url: 'https://www.pepsico.com', logo: '/images/adopters/pepsico.svg', logoWidth: 122, logoHeight: 30 },
+  { name: 'imec', url: 'https://www.imec-int.com', logo: '/images/adopters/imec.svg', logoWidth: 90, logoHeight: 28 },
+  { name: 'Siemens', url: 'https://www.siemens.com', logo: '/images/adopters/siemens.svg', logoWidth: 110, logoHeight: 20 },
+  { name: 'Convex', url: 'https://www.convex.com', logo: '/images/adopters/convex.svg', logoWidth: 95, logoHeight: 34 },
+  { name: 'Clarivate', url: 'https://clarivate.com', logo: '/images/adopters/clarivate.svg', logoWidth: 134, logoHeight: 26 },
+  { name: '4Tel', url: 'https://www.4tel.com.au', logo: '/images/adopters/4tel.png', logoWidth: 103, logoHeight: 34 },
+  { name: 'Supermicro', url: 'https://www.supermicro.com', logo: '/images/adopters/supermicro.svg', logoWidth: 69, logoHeight: 36 },
+  { name: 'Wiz', url: 'https://www.wiz.io', logo: '/images/adopters/wiz.svg', logoWidth: 60, logoHeight: 30 },
+  { name: 'Neo4j', url: 'https://neo4j.com', logo: '/images/adopters/neo4j.svg', logoWidth: 101, logoHeight: 34 },
+  { name: 'Johnson & Johnson', url: 'https://www.jnj.com', logo: '/images/adopters/johnson-and-johnson.svg', logoWidth: 132, logoHeight: 26 },
+  { name: 'UKG', url: 'https://www.ukg.com', logo: '/images/adopters/ukg.svg', logoWidth: 74, logoHeight: 30 }
 ]
