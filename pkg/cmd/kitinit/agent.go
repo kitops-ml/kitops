@@ -192,6 +192,9 @@ func addAgentToExistingKitfile(result *agent.ImportResult, opts *initOptions) (b
 	if existing.Agent != nil {
 		return false, output.Fatalf("Kitfile at %s already contains an agent block. Use '--force' to regenerate it", opts.outputPath)
 	}
+	if existing.Package.Name == "" {
+		return false, output.Fatalf("Kitfile at %s has no package name, which names the agent. Add package.name to it, or use '--force' with '--name' to regenerate it", opts.outputPath)
+	}
 
 	output.Infof("A Kitfile already exists at %s.", opts.outputPath)
 	if util.IsInteractiveSession() {
