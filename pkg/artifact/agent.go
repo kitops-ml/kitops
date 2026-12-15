@@ -139,6 +139,9 @@ func (kf *KitFile) validateAgent(addErr func(format string, a ...any)) {
 	if agent.Framework == "" {
 		addErr("agent must specify a framework")
 	}
+	if kf.Package.Name == "" {
+		addErr("agent requires package.name, which names the agent")
+	}
 
 	needNames := map[string]bool{}
 	for _, need := range agent.Needs {

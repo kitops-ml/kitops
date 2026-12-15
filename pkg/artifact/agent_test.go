@@ -503,6 +503,13 @@ agent:
 	}
 }
 
+func TestAgentBlockRequiresPackageName(t *testing.T) {
+	_, err := loadKitfile(t, "manifestVersion: 1.0.0\nagent:\n  framework: claude-code\n")
+	if err == nil || !strings.Contains(err.Error(), "agent requires package.name") {
+		t.Errorf("error %v does not report the missing package name", err)
+	}
+}
+
 func TestKitfileWithoutAgentBlockUnchanged(t *testing.T) {
 	kf, err := loadKitfile(t, "manifestVersion: 1.0.0\npackage:\n  name: a\ncode:\n  - path: ./src\n")
 	if err != nil {

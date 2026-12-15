@@ -184,6 +184,9 @@ func runInit(dirContents *kfgen.DirectoryListing, opts *initOptions) error {
 	}
 
 	modelPackage := buildPackageFromRepo(opts.repo, opts.modelkitName, opts.modelkitDescription, opts.modelkitAuthor)
+	if agentResult.Agent != nil && modelPackage.Name == "" {
+		return output.Fatalf("An agent ModelKit requires a name, which names the agent. Use '--name' to set it")
+	}
 
 	var kitfile *artifact.KitFile
 	if agentResult.Found() {
