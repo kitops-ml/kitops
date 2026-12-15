@@ -69,5 +69,3 @@ func TestUserSkillsDirHonorsEnvironmentOverride(t *testing.T) {
 		t.Errorf("UserSkillsDir() = %q, want %q", got, want)
 	}
 }
-
-// AGENT_MODIFIED: Human review required before merge
