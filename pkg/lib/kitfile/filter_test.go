@@ -56,6 +56,29 @@ func TestParseFilter_EdgeCases(t *testing.T) {
 			expectedFilters: []string{"training-data", "validation"},
 		},
 		{
+			name:            "trailing comma is ignored",
+			filter:          "datasets:train,",
+			expectedTypes:   []BaseType{"datasets"},
+			expectedFilters: []string{"train"},
+		},
+		{
+			name:            "leading comma is ignored",
+			filter:          "datasets:,train",
+			expectedTypes:   []BaseType{"datasets"},
+			expectedFilters: []string{"train"},
+		},
+		{
+			name:          "spaces around types",
+			filter:        "model, datasets",
+			expectedTypes: []BaseType{"model", "datasets"},
+		},
+		{
+			name:            "spaces around filters",
+			filter:          "datasets: train , validation",
+			expectedTypes:   []BaseType{"datasets"},
+			expectedFilters: []string{"train", "validation"},
+		},
+		{
 			name:          "too many colons",
 			filter:        "model:filter1:filter2:extra",
 			expectError:   true,
@@ -78,6 +101,24 @@ func TestParseFilter_EdgeCases(t *testing.T) {
 			filter:        ":filter1,filter2",
 			expectError:   true,
 			errorContains: "invalid filter type",
+		},
+		{
+			name:          "colon without filters",
+			filter:        "code:",
+			expectError:   true,
+			errorContains: `use "code" to select every layer`,
+		},
+		{
+			name:          "colon with only commas",
+			filter:        "code:,",
+			expectError:   true,
+			errorContains: "no filters after ':'",
+		},
+		{
+			name:          "colon with only commas and spaces",
+			filter:        "code: , ",
+			expectError:   true,
+			errorContains: "no filters after ':'",
 		},
 	}
 
@@ -291,7 +332,6 @@ func TestLayerMatchesAnyFilter_EquivalentPaths(t *testing.T) {
 		{"redundant separators", "datasets:data//train.csv", artifact.DataSet{Path: "./data/train.csv"}, true},
 		{"different path", "docs:./LICENSE", artifact.Docs{Path: "README.md"}, false},
 		{"exact name still matches", "datasets:my-dataset", artifact.DataSet{Name: "my-dataset", Path: "data"}, true},
-		{"empty filter does not match root path", "code:", artifact.Code{Path: "."}, false},
 		{"names are not path-normalised", "datasets:./bar", artifact.DataSet{Name: "bar", Path: "other.csv"}, false},
 		{"path still normalised next to a name", "datasets:./bar", artifact.DataSet{Name: "other", Path: "bar"}, true},
 	}
