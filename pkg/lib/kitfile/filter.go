@@ -67,18 +67,16 @@ func (fc *FilterConf) MatchesField(field string) bool {
 // relative to the context directory, so "./README.md", "README.md" and
 // "data/" vs "data" name the same layer.
 func (fc *FilterConf) MatchesPath(layerPath string) bool {
-	if fc.MatchesField(layerPath) {
+	if len(fc.Filters) == 0 {
 		return true
 	}
 	if layerPath == "" {
 		return false
 	}
-	for _, filter := range fc.Filters {
-		if filter != "" && cleanLayerPath(filter) == cleanLayerPath(layerPath) {
-			return true
-		}
-	}
-	return false
+	layerPath = cleanLayerPath(layerPath)
+	return slices.ContainsFunc(fc.Filters, func(filter string) bool {
+		return cleanLayerPath(filter) == layerPath
+	})
 }
 
 func cleanLayerPath(p string) string {
@@ -109,11 +107,14 @@ func ParseFilter(filter string) (*FilterConf, error) {
 	}
 
 	for value := range strings.SplitSeq(typesAndIds[1], ",") {
-		// An empty value (from "datasets:train," or "model:") would match
-		// every layer that has no name, so skip it.
+		// An empty value (from "datasets:train,") would match every layer
+		// that has no name, so skip it.
 		if value = strings.TrimSpace(value); value != "" {
 			conf.Filters = append(conf.Filters, value)
 		}
+	}
+	if len(conf.Filters) == 0 {
+		return nil, fmt.Errorf("invalid filter: no filters after ':'; use %q to select every layer of that type", strings.TrimSpace(typesAndIds[0]))
 	}
 	return conf, nil
 }
