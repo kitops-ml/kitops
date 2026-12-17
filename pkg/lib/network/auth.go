@@ -68,6 +68,9 @@ func ClientWithAuth(store credentials.Store, opts *options.NetworkOptions) (*aut
 // configured from opts (optionally disabling TLS verification)
 func DefaultClient(opts *options.NetworkOptions) (*auth.Client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if transport.TLSClientConfig == nil {
+		transport.TLSClientConfig = &tls.Config{}
+	}
 	transport.TLSClientConfig.InsecureSkipVerify = !opts.TLSVerify
 
 	if len(opts.TLSTrustCertPaths) > 0 {
