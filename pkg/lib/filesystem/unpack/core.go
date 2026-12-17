@@ -450,25 +450,32 @@ func extractTar(tr *tar.Reader, extractDir string, overwrite, ignoreExisting boo
 			if err := os.MkdirAll(filepath.Dir(outPath), 0755); err != nil {
 				return fmt.Errorf("failed to create directory %s: %w", filepath.Dir(outPath), err)
 			}
-			file, err := os.OpenFile(outPath, os.O_CREATE|os.O_TRUNC|os.O_RDWR, header.FileInfo().Mode()&fs.ModePerm)
-			if err != nil {
-				return fmt.Errorf("failed to create file %s: %w", outPath, err)
-			}
-			*unpackedFiles = append(*unpackedFiles, outPath)
-			defer func() {
-				err = errors.Join(err, file.Close())
-			}()
-			written, err := io.Copy(file, tr)
-			if err != nil {
-				return fmt.Errorf("failed to write file %s: %w", outPath, err)
-			}
-			if written != header.Size {
-				return fmt.Errorf("could not unpack file %s", outPath)
+			if err := writeTarFile(tr, header, outPath, unpackedFiles); err != nil {
+				return err
 			}
 
 		default:
 			return fmt.Errorf("unrecognized type in archive: %s", header.Name)
 		}
+	}
+	return nil
+}
+
+func writeTarFile(tr *tar.Reader, header *tar.Header, outPath string, unpackedFiles *[]string) (err error) {
+	file, err := os.OpenFile(outPath, os.O_CREATE|os.O_TRUNC|os.O_RDWR, header.FileInfo().Mode()&fs.ModePerm)
+	if err != nil {
+		return fmt.Errorf("failed to create file %s: %w", outPath, err)
+	}
+	*unpackedFiles = append(*unpackedFiles, outPath)
+	defer func() {
+		err = errors.Join(err, file.Close())
+	}()
+	written, err := io.Copy(file, tr)
+	if err != nil {
+		return fmt.Errorf("failed to write file %s: %w", outPath, err)
+	}
+	if written != header.Size {
+		return fmt.Errorf("could not unpack file %s", outPath)
 	}
 	return nil
 }
