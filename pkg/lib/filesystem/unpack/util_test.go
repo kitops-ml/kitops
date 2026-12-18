@@ -338,6 +338,33 @@ func TestGenerateUnpackPlan_SkipsRemoteModelReference(t *testing.T) {
 	assert.Equal(t, "Unpacking code to src", steps[0].userMessage)
 }
 
+func TestGenerateUnpackPlan_SkipsModelWithoutPath(t *testing.T) {
+	// Pack stores no layer for a model without a path (e.g. one that only lists
+	// parts), so the Kitfile's model has no LayerInfo and only its parts are unpacked.
+	manifest := &ocispec.Manifest{
+		Layers: []ocispec.Descriptor{layerDesc("part", mtModelPart)},
+	}
+	kitfile := &artifact.KitFile{
+		ManifestVersion: "1.0.0",
+		Model: &artifact.Model{
+			Name: "llama",
+			Parts: []artifact.ModelPart{
+				{Name: "weights", Path: "weights.bin", LayerInfo: layerInfo("part")},
+			},
+		},
+	}
+
+	for _, filters := range [][]kfutils.FilterConf{
+		nil,
+		{{BaseTypes: []kfutils.BaseType{kfutils.BaseTypeModel}}},
+	} {
+		steps, err := generateUnpackPlan(manifest, kitfile, filters)
+		require.NoError(t, err)
+		require.Len(t, steps, 1)
+		assert.Equal(t, "Unpacking modelpart weights to weights.bin", steps[0].userMessage)
+	}
+}
+
 func TestGenerateUnpackPlan_SkipsRemoteDataset(t *testing.T) {
 	// Datasets with a RemotePath (S3 or ModelKit ref) are resolved separately
 	// and must be skipped here.
