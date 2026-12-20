@@ -124,5 +124,3 @@ func TestRovoAgents(t *testing.T) {
 		t.Errorf("with only ~/.rovo, detected %v; want rovo and not rovodev", detected)
 	}
 }
-
-// AGENT_MODIFIED: Human review required before merge

@@ -289,5 +289,3 @@ func DetectInstalledAgents() ([]string, error) {
 	sort.Strings(detected)
 	return detected, nil
 }
-
-// AGENT_MODIFIED: Human review required before merge
