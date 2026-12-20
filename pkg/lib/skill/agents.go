@@ -187,6 +187,7 @@ var agentRegistry = map[string]AgentConfig{
 	"qoder":          homeAgent("qoder", "Qoder", ".qoder/skills", ".qoder"),
 	"qwen-code":      homeAgent("qwen-code", "Qwen Code", ".qwen/skills", ".qwen"),
 	"roo":            homeAgent("roo", "Roo Code", ".roo/skills", ".roo"),
+	"rovo":           homeAgent("rovo", "Rovo CLI", ".rovodev/skills", ".rovo"), // Rovo CLI does not read project skills from .rovo/skills
 	"rovodev":        homeAgent("rovodev", "Rovo Dev", ".rovodev/skills", ".rovodev"),
 	"trae":           homeAgent("trae", "Trae", ".trae/skills", ".trae"),
 	"trae-cn":        homeAgentCustomGlobal("trae-cn", "Trae CN", ".trae/skills", ".trae-cn", func() string { return filepath.Join(homeDir(), ".trae-cn", "skills") }),

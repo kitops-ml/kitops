@@ -17,6 +17,9 @@
 package skill
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -79,5 +82,45 @@ func TestAgentRegistryWellFormed(t *testing.T) {
 				t.Errorf("GlobalDetectDirs() returned no dirs")
 			}
 		})
+	}
+}
+
+// TestRovoAgents checks that Rovo CLI (~/.rovo) and the older Rovo Dev CLI
+// (acli rovodev, ~/.rovodev) are detected and installed separately, and that
+// both use .rovodev/skills in a project.
+func TestRovoAgents(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	for agent, want := range map[string]string{
+		"rovo":    filepath.Join(home, ".rovo", "skills"),
+		"rovodev": filepath.Join(home, ".rovodev", "skills"),
+	} {
+		got, err := GetGlobalSkillsDir(agent)
+		if err != nil {
+			t.Fatalf("GetGlobalSkillsDir(%s) error: %v", agent, err)
+		}
+		if got != want {
+			t.Errorf("GetGlobalSkillsDir(%s) = %s, want %s", agent, got, want)
+		}
+		got, err = GetProjectSkillsDir(agent, "project")
+		if err != nil {
+			t.Fatalf("GetProjectSkillsDir(%s) error: %v", agent, err)
+		}
+		if want := filepath.Join("project", ".rovodev", "skills"); got != want {
+			t.Errorf("GetProjectSkillsDir(%s) = %s, want %s", agent, got, want)
+		}
+	}
+
+	if err := os.Mkdir(filepath.Join(home, ".rovo"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	detected, err := DetectInstalledAgents()
+	if err != nil {
+		t.Fatalf("DetectInstalledAgents() error: %v", err)
+	}
+	if !slices.Contains(detected, "rovo") || slices.Contains(detected, "rovodev") {
+		t.Errorf("with only ~/.rovo, detected %v; want rovo and not rovodev", detected)
 	}
 }
