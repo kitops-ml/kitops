@@ -95,7 +95,8 @@ func generateUnpackPlan(manifest *ocispec.Manifest, kitfile *artifact.KitFile, f
 	}
 
 	if kitfile.Model != nil {
-		if !artifact.IsModelKitReference(kitfile.Model.Path) && kfutils.LayerMatchesAnyFilter(kitfile.Model, filters) {
+		// Like a ModelKit reference, a model without a path has no layer of its own
+		if kitfile.Model.Path != "" && !artifact.IsModelKitReference(kitfile.Model.Path) && kfutils.LayerMatchesAnyFilter(kitfile.Model, filters) {
 			if err := addStep(kitfile.Model.Digest, "model", kitfile.Model.Name, kitfile.Model.Path); err != nil {
 				return nil, err
 			}
