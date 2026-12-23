@@ -31,6 +31,7 @@ The most fully-featured model registry integration for ModelKits is the [Jozu Hu
 * GitLab Container Registry (on-prem only, [see their docs](https://gitlab.com/gitlab-org/container-registry/-/blob/master/docs/supported-media-types.md?ref_type=heads))
 * Google Artifact Registry
 * Harbor
+* Hippius Hub
 * IBM Cloud Container Registry
 * JFrog Artifactory
 * Jozu Hub
