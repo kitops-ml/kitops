@@ -21,6 +21,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/kitops-ml/kitops/pkg/artifact"
+	"github.com/kitops-ml/kitops/pkg/lib/filesystem/ignore"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -54,4 +56,27 @@ func TestVerifySubpath(t *testing.T) {
 			assert.Equal(t, tt.relPath, relPath)
 		})
 	}
+}
+
+func TestGetTotalSizeSkipsOSFilesAndIgnoredPaths(t *testing.T) {
+	contextDir := t.TempDir()
+	dataDir := filepath.Join(contextDir, "data")
+	require.NoError(t, os.MkdirAll(dataDir, 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(dataDir, "a.csv"), make([]byte, 200000), 0644))
+	require.NoError(t, os.WriteFile(filepath.Join(dataDir, ".DS_Store"), make([]byte, 6148), 0644))
+
+	ignorePaths, err := ignore.New(nil, &artifact.KitFile{})
+	require.NoError(t, err)
+
+	size, err := getTotalSize(contextDir, "data", ignorePaths)
+	require.NoError(t, err)
+	assert.Equal(t, int64(200000), size)
+
+	require.NoError(t, os.WriteFile(filepath.Join(contextDir, "ignored.txt"), []byte("skip"), 0644))
+	ignorePaths, err = ignore.New([]string{"ignored.txt"}, &artifact.KitFile{})
+	require.NoError(t, err)
+
+	size, err = getTotalSize(contextDir, "ignored.txt", ignorePaths)
+	require.NoError(t, err)
+	assert.Zero(t, size)
 }
