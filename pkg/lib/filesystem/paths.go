@@ -100,7 +100,7 @@ func FindKitfileInPath(contextDir string) (string, error) {
 }
 
 // Return the total size of all files in a basepath, given a set of ignores
-func getTotalSize(contextDir, basePath string, ignore ignore.Paths) (int64, error) {
+func getTotalSize(contextDir, basePath string, ignorePaths ignore.Paths) (int64, error) {
 	absBasePath := filepath.Join(contextDir, basePath)
 
 	pathInfo, err := os.Stat(absBasePath)
@@ -112,6 +112,18 @@ func getTotalSize(contextDir, basePath string, ignore ignore.Paths) (int64, erro
 	}
 
 	if pathInfo.Mode().IsRegular() {
+		if ignore.ShouldIgnoreFile(filepath.Base(absBasePath)) {
+			return 0, nil
+		}
+		relBasePath, err := filepath.Rel(contextDir, absBasePath)
+		if err != nil {
+			return 0, fmt.Errorf("failed to get relative path for %s: %w", absBasePath, err)
+		}
+		if shouldIgnore, err := ignorePaths.Matches(relBasePath, basePath); err != nil {
+			return 0, fmt.Errorf("failed to match %s against ignore file: %w", relBasePath, err)
+		} else if shouldIgnore {
+			return 0, nil
+		}
 		return pathInfo.Size(), nil
 	} else if pathInfo.IsDir() {
 		var total int64
@@ -119,14 +131,20 @@ func getTotalSize(contextDir, basePath string, ignore ignore.Paths) (int64, erro
 			if err != nil {
 				return err
 			}
+			if ignore.ShouldIgnoreFile(d.Name()) {
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
 			relFile, err := filepath.Rel(contextDir, file)
 			if err != nil {
 				return fmt.Errorf("failed to get relative path for %s: %w", file, err)
 			}
-			if shouldIgnore, err := ignore.Matches(relFile, basePath); err != nil {
+			if shouldIgnore, err := ignorePaths.Matches(relFile, basePath); err != nil {
 				return fmt.Errorf("failed to match %s against ignore file: %w", relFile, err)
 			} else if shouldIgnore {
-				if !ignore.HasExclusions() && d.IsDir() {
+				if !ignorePaths.HasExclusions() && d.IsDir() {
 					return filepath.SkipDir
 				}
 				return nil
