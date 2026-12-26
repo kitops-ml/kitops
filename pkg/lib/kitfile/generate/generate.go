@@ -122,8 +122,8 @@ func GenerateKitfile(dir *DirectoryListing, packageOpt *artifact.Package, depth 
 
 	modelFiles, metadataFiles, unknownFiles, licensePath := classifyDirectoryRecursive(kitfile, *dir, depth)
 	detectedLicenseType := ""
-	if licensePath != "" {
-		licenseType, err := detectLicense(licensePath)
+	if licensePath != "" && dir.ContextDir != "" {
+		licenseType, err := detectLicense(filepath.Join(dir.ContextDir, licensePath))
 		if err != nil {
 			output.Debugf("Error determining license type: %s", err)
 			output.Logf(output.LogLevelWarn, "Unable to determine license type")

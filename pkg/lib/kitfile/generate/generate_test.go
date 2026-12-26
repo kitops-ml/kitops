@@ -17,10 +17,13 @@
 package generate
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/kitops-ml/kitops/pkg/artifact"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestDetermineFileType(t *testing.T) {
@@ -405,4 +408,56 @@ func TestGenerateModelPartsDepth(t *testing.T) {
 	for _, expectedModelPart := range expectedModelParts {
 		assert.Contains(t, kitfile.Model.Parts, expectedModelPart)
 	}
+}
+
+const mitLicenseText = `MIT License
+
+Copyright (c) 2026 KitOps contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.`
+
+func TestGenerateKitfileReadsLicenseFromContextDir(t *testing.T) {
+	projectDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "LICENSE"), []byte(mitLicenseText), 0644))
+
+	listing, err := DirectoryListingFromFS(projectDir)
+	require.NoError(t, err)
+
+	kitfile, err := GenerateKitfile(listing, nil, 0)
+	require.NoError(t, err)
+	assert.Equal(t, "MIT", kitfile.Package.License)
+}
+
+func TestGenerateKitfileSkipsLicenseReadWithoutContextDir(t *testing.T) {
+	workingDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(workingDir, "LICENSE"), []byte(mitLicenseText), 0644))
+	t.Chdir(workingDir)
+
+	listing := DirectoryListing{
+		Name: "remote",
+		Path: ".",
+		Files: []FileListing{
+			{Name: "LICENSE", Path: "LICENSE", Size: 100},
+		},
+	}
+
+	kitfile, err := GenerateKitfile(&listing, nil, 0)
+	require.NoError(t, err)
+	assert.Empty(t, kitfile.Package.License)
 }
