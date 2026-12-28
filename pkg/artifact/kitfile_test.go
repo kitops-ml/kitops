@@ -24,6 +24,7 @@ import (
 	"strings"
 	"testing"
 
+	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/stretchr/testify/assert"
 	"go.yaml.in/yaml/v3"
 )
@@ -225,6 +226,48 @@ code:
 			}
 			actualLicenses := kf.collectLicenses()
 			assert.Equal(t, actualLicenses, tt.licenses, "Licenses should match, including order")
+		})
+	}
+}
+
+func TestManifestAnnotations(t *testing.T) {
+	testcases := []struct {
+		desc     string
+		kitfile  KitFile
+		expected map[string]string
+	}{
+		{
+			desc: "Blank values are skipped and others are trimmed",
+			kitfile: KitFile{Package: Package{
+				Name:        " test-package\n",
+				Version:     "  ",
+				Description: "\n",
+				License:     " ",
+				Authors:     []string{"", " Author One ", "  "},
+			}},
+			expected: map[string]string{
+				ocispec.AnnotationTitle:   "test-package",
+				ocispec.AnnotationAuthors: "Author One",
+			},
+		},
+		{
+			desc: "Licenses are combined, with alternatives in parentheses",
+			kitfile: KitFile{
+				Package:  Package{License: "MIT OR Apache-2.0"},
+				Model:    &Model{License: "CC-BY-4.0"},
+				DataSets: []DataSet{{License: "CC-BY-4.0"}},
+			},
+			expected: map[string]string{ocispec.AnnotationLicenses: "CC-BY-4.0 AND (MIT OR Apache-2.0)"},
+		},
+		{
+			desc:     "A single license expression is unchanged",
+			kitfile:  KitFile{Package: Package{License: "MIT OR Apache-2.0"}},
+			expected: map[string]string{ocispec.AnnotationLicenses: "MIT OR Apache-2.0"},
+		},
+	}
+	for _, tt := range testcases {
+		t.Run(tt.desc, func(t *testing.T) {
+			assert.Equal(t, tt.expected, tt.kitfile.ManifestAnnotations())
 		})
 	}
 }
