@@ -32,6 +32,7 @@ import (
 	"github.com/kitops-ml/kitops/pkg/output"
 	modelspecv1 "github.com/modelpack/model-spec/specs-go/v1"
 	"github.com/opencontainers/go-digest"
+	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -416,6 +417,48 @@ func (kf *KitFile) collectLicenses() []string {
 	licenses = slices.Compact(licenses)
 
 	return licenses
+}
+
+// ManifestAnnotations returns the predefined OCI annotations whose values come from the Kitfile.
+// Blank values are omitted. The returned map is never nil.
+func (kf *KitFile) ManifestAnnotations() map[string]string {
+	annotations := map[string]string{}
+	add := func(key, value string) {
+		if value = strings.TrimSpace(value); value != "" {
+			annotations[key] = value
+		}
+	}
+
+	add(ocispec.AnnotationTitle, kf.Package.Name)
+	add(ocispec.AnnotationVersion, kf.Package.Version)
+	add(ocispec.AnnotationDescription, kf.Package.Description)
+	add(ocispec.AnnotationLicenses, licenseExpression(kf.collectLicenses()))
+
+	var authors []string
+	for _, author := range kf.Package.Authors {
+		if author = strings.TrimSpace(author); author != "" {
+			authors = append(authors, author)
+		}
+	}
+	add(ocispec.AnnotationAuthors, strings.Join(authors, ", "))
+
+	return annotations
+}
+
+// licenseExpression combines licenses into a single SPDX-style expression that requires all of them.
+func licenseExpression(licenses []string) string {
+	if len(licenses) == 1 {
+		return licenses[0]
+	}
+	var terms []string
+	for _, license := range licenses {
+		// AND binds more tightly than OR
+		if strings.Contains(strings.ToUpper(license), " OR ") {
+			license = "(" + license + ")"
+		}
+		terms = append(terms, license)
+	}
+	return strings.Join(terms, " AND ")
 }
 
 func GetPathType(path string) (PathType, error) {

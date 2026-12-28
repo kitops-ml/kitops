@@ -87,7 +87,7 @@ func SaveModel(ctx context.Context, target oras.Target, kitfile *artifact.KitFil
 		return nil, err
 	}
 
-	manifest, err := createManifest(configDesc, layerDescs, opts.ModelFormat)
+	manifest, err := createManifest(kitfile, configDesc, layerDescs, opts.ModelFormat)
 	if err != nil {
 		return nil, fmt.Errorf("error creating manifest: %w", err)
 	}
@@ -383,7 +383,7 @@ func saveModelManifest(ctx context.Context, store oras.Target, manifest ocispec.
 	return &desc, nil
 }
 
-func createManifest(configDesc ocispec.Descriptor, layerDescs []ocispec.Descriptor, modelFormat mediatype.ModelFormat) (ocispec.Manifest, error) {
+func createManifest(kitfile *artifact.KitFile, configDesc ocispec.Descriptor, layerDescs []ocispec.Descriptor, modelFormat mediatype.ModelFormat) (ocispec.Manifest, error) {
 	var manifest ocispec.Manifest
 	switch modelFormat {
 	case mediatype.KitFormat:
@@ -407,9 +407,7 @@ func createManifest(configDesc ocispec.Descriptor, layerDescs []ocispec.Descript
 	}
 
 	// Global annotations
-	if manifest.Annotations == nil {
-		manifest.Annotations = map[string]string{}
-	}
+	manifest.Annotations = kitfile.ManifestAnnotations()
 	manifest.Annotations[constants.CliVersionAnnotation] = constants.Version
 	createdTime := time.Now().UTC()
 	if epochStr := os.Getenv("SOURCE_DATE_EPOCH"); epochStr != "" {

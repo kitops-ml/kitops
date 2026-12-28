@@ -74,6 +74,20 @@ When you pack with `--use-model-pack`, your Kitfile is preserved as a manifest a
 
 **Note:** ModelPack artifacts created by other tools (not Kit) may not include a Kitfile. Kit can still unpack these artifacts if they use the `org.cncf.model.filepath` annotation to specify file paths.
 
+## OCI Annotations
+
+When packing in either format, Kit copies these Kitfile values into the manifest's [predefined OCI annotations](https://github.com/opencontainers/image-spec/blob/main/annotations.md), so that registries and other OCI tools can read them:
+
+| Annotation | Kitfile value |
+| --- | --- |
+| `org.opencontainers.image.title` | `package.name` |
+| `org.opencontainers.image.version` | `package.version` |
+| `org.opencontainers.image.description` | `package.description` |
+| `org.opencontainers.image.authors` | `package.authors`, separated by commas |
+| `org.opencontainers.image.licenses` | All licenses in the Kitfile, joined with `AND` |
+
+Annotations are optional: values that are missing from the Kitfile are skipped.
+
 ---
 
 **Have feedback or questions?**

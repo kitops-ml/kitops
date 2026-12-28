@@ -22,11 +22,13 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/kitops-ml/kitops/pkg/artifact"
+	"github.com/kitops-ml/kitops/pkg/lib/constants"
 	"github.com/kitops-ml/kitops/pkg/lib/constants/mediatype"
 	"github.com/kitops-ml/kitops/pkg/lib/filesystem/cache"
 	"github.com/kitops-ml/kitops/pkg/lib/filesystem/ignore"
@@ -159,4 +161,82 @@ func TestSaveModelRequiresContextDir(t *testing.T) {
 		LayerFormat: mediatype.TarFormat,
 	})
 	require.ErrorContains(t, err, "context directory must be specified")
+}
+
+func TestSaveModelManifestAnnotations(t *testing.T) {
+	cache.SetCacheHome(t.TempDir())
+	t.Cleanup(func() { cache.SetCacheHome(os.TempDir()) })
+	t.Setenv("SOURCE_DATE_EPOCH", "0")
+
+	formats := []struct {
+		name        string
+		modelFormat mediatype.ModelFormat
+	}{
+		{"ModelKit", mediatype.KitFormat},
+		{"ModelPack", mediatype.ModelPackFormat},
+	}
+	packages := []struct {
+		name     string
+		pkg      artifact.Package
+		expected map[string]string
+	}{
+		{
+			name: "with metadata",
+			pkg: artifact.Package{
+				Name:        "test-package",
+				Version:     "1.2.3",
+				Description: "A test package",
+				License:     "Apache-2.0",
+				Authors:     []string{"Author One", "Author Two"},
+			},
+			expected: map[string]string{
+				ocispec.AnnotationTitle:       "test-package",
+				ocispec.AnnotationVersion:     "1.2.3",
+				ocispec.AnnotationDescription: "A test package",
+				ocispec.AnnotationLicenses:    "Apache-2.0",
+				ocispec.AnnotationAuthors:     "Author One, Author Two",
+			},
+		},
+		{
+			name:     "without metadata",
+			expected: map[string]string{},
+		},
+	}
+	for _, format := range formats {
+		for _, tt := range packages {
+			t.Run(format.name+" "+tt.name, func(t *testing.T) {
+				tmpDir := t.TempDir()
+				kitfile := &artifact.KitFile{ManifestVersion: "1.0.0", Package: tt.pkg}
+				ignorePaths, err := ignore.NewFromContext(tmpDir, kitfile)
+				require.NoError(t, err)
+
+				target := memory.New()
+				ctx := context.Background()
+				manifestDesc, err := SaveModel(ctx, target, kitfile, ignorePaths, &SaveModelOptions{
+					ModelFormat: format.modelFormat,
+					Compression: mediatype.NoneCompression,
+					LayerFormat: mediatype.TarFormat,
+					ContextDir:  tmpDir,
+				})
+				require.NoError(t, err)
+
+				manifestBytes, err := content.FetchAll(ctx, target, *manifestDesc)
+				require.NoError(t, err)
+				var manifest ocispec.Manifest
+				require.NoError(t, json.Unmarshal(manifestBytes, &manifest))
+
+				expected := map[string]string{
+					constants.CliVersionAnnotation: constants.Version,
+					ocispec.AnnotationCreated:      "1970-01-01T00:00:00Z",
+				}
+				maps.Copy(expected, tt.expected)
+				if format.modelFormat == mediatype.ModelPackFormat {
+					kitfileJSON, err := kitfile.MarshalToJSON()
+					require.NoError(t, err)
+					expected[constants.KitfileJsonAnnotation] = string(kitfileJSON)
+				}
+				require.Equal(t, expected, manifest.Annotations)
+			})
+		}
+	}
 }
