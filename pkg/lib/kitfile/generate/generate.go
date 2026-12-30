@@ -367,7 +367,8 @@ func determineFileType(filename string) fileType {
 	if anySuffix(filename, modelWeightsSuffixes) {
 		return fileTypeModel
 	}
-	if anyPattern(filename, modelWeightsPatterns) {
+	// Patterns describe file names, and '*' does not match path separators
+	if anyPattern(filepath.Base(filename), modelWeightsPatterns) {
 		return fileTypeModel
 	}
 	// Metadata should be included in either Model or Datasets, depending on
