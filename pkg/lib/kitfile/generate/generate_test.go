@@ -104,6 +104,26 @@ func TestDetermineFileType(t *testing.T) {
 			expectedType: fileTypeModel,
 		},
 		{
+			name:         "PyTorch weights .bin",
+			filename:     "pytorch_model.bin",
+			expectedType: fileTypeModel,
+		},
+		{
+			name:         "PyTorch weights .bin in subdirectory",
+			filename:     "unet/pytorch_model.bin",
+			expectedType: fileTypeModel,
+		},
+		{
+			name:         "other .bin file",
+			filename:     "other.bin",
+			expectedType: fileTypeUnknown,
+		},
+		{
+			name:         "other .bin file in subdirectory",
+			filename:     "unet/other.bin",
+			expectedType: fileTypeUnknown,
+		},
+		{
 			name:         "dataset file .csv",
 			filename:     "data.csv",
 			expectedType: fileTypeDataset,
@@ -405,4 +425,30 @@ func TestGenerateModelPartsDepth(t *testing.T) {
 	for _, expectedModelPart := range expectedModelParts {
 		assert.Contains(t, kitfile.Model.Parts, expectedModelPart)
 	}
+}
+
+func TestGeneratePyTorchModelInSubdir(t *testing.T) {
+	testDirListing := DirectoryListing{
+		Name: "root-dir",
+		Path: "root-dir",
+		Subdirs: []DirectoryListing{
+			{
+				Name: "unet",
+				Path: "unet",
+				Files: []FileListing{
+					{Name: "config.json", Path: "unet/config.json", Size: 100},
+					{Name: "pytorch_model.bin", Path: "unet/pytorch_model.bin", Size: 1000},
+				},
+			},
+		},
+	}
+
+	kitfile, err := GenerateKitfile(&testDirListing, nil, 1)
+	assert.NoError(t, err)
+	if assert.NotNil(t, kitfile.Model, "PyTorch weights should be detected as a model") {
+		assert.Equal(t, "unet/pytorch_model.bin", kitfile.Model.Path)
+		assert.Equal(t, []artifact.ModelPart{{Path: "unet/config.json"}}, kitfile.Model.Parts)
+	}
+	assert.Empty(t, kitfile.Code, "Should not contain any code layers")
+	assert.Empty(t, kitfile.DataSets, "Should not contain any dataset layers")
 }
